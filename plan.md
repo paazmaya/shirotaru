@@ -9,14 +9,15 @@
 - Record raw 6-DoF IMU data from both ends of the stick at a fixed rate with a shared timebase.
 - Do all fusion, scoring and analysis in the app (Rust core through `flutter_rust_bridge`). The firmware only samples, timestamps, buffers and transmits.
 - Give audio-only feedback during practice, so the user does not need to look at the phone.
-- Keep everything on the device: one implicit user, no accounts, no cloud.
+- Keep everything on the device: one implicit user, no accounts, no cloud. IDs and URLs are already owner-agnostic, so profiles and cloud can be added later without breaking links ([§15.3](#153-urls-and-routes)).
+- Remember every setting, filter and view across restarts, and give every screen and every recording a URL ([§15](#-15-app-ui-specification)).
 - Export sessions as CSV (optionally zipped). Re-import them on any platform, including the web build.
 
 ### Non-goals
 
 - Absolute position tracking. 6-DoF IMUs give orientation reliably, not position (see [§2.3](#23-what-the-trail-means)).
 - Haptic feedback (decision Q9).
-- User accounts, profiles, cloud sync or sharing (decisions Q3, Q4).
+- User accounts, profiles, cloud sync or sharing **for now** (decisions Q3, Q4). The routes and data model reserve room for them (D18).
 - Magnetometer-based absolute heading.
 
 ### Glossary
@@ -167,7 +168,7 @@ In both topologies the phone sees the same protocol, and samples are tagged by *
 | **Android** | Full feature set. **Minimum Android 13 (API 33).** BLE runs in a foreground service so sessions and audio cues continue with the screen off.                                                                                                      |
 | **iOS**     | Full feature set within iOS background limits: `bluetooth-central` and `audio` background modes. **Minimum iOS 26.**                                                                                                                              |
 | **Devices** | No specific test devices are fixed; physical phones are available at testing time. The app must work on any phone that runs a supported OS version and gives Flutter Bluetooth LE access.                                                         |
-| **Web**     | **Analysis only:** import an exported CSV and view charts and the 3D replay. Live connection is not supported: Web Bluetooth only works in Chromium browsers, not at all on iOS, and has no background operation. The Rust core is built to WASM. |
+| **Web**     | **Analysis only:** import an exported CSV and view charts and the 3D replay. Imported sessions, settings and view state persist in browser storage (D19). Live connection is not supported: Web Bluetooth only works in Chromium browsers, not at all on iOS, and has no background operation. The Rust core is built to WASM. |
 
 ## 📐 2. Canonical Orientation Frame
 
@@ -359,6 +360,15 @@ Start with `topology-single`. It has the fewest moving parts (no ESP-NOW, no syn
 - **Yaw drift (decision Q2):** session-zero is the primary mitigation. A **drift detector** estimates gyro bias during still intervals and from red/blue gyro disagreement (both measure the same rigid-body rotation), accumulates the yaw uncertainty since session-zero, and raises a `DriftSuspected` event past a threshold (e.g. 5°). The app shows a **non-blocking banner that opens the reset view**. A zero-angular-rate update is optional and may be added later.
 - **Error, margin and cue logic:** the [§2.4](#24-thrust-angle-per-plane-error-and-accuracy) per-plane errors, the `margin_deg` / accuracy function, and the cue-interval mapping.
 - **Downsampling:** **LTTB** for 2D time series (it is a 1-D algorithm). For the 3D trail, use time-uniform decimation or Ramer–Douglas–Peucker in 3D. The target is at most a few thousand points per visible window.
+- **Combined tips (D24, [§15.7.5](#1575-charts)):** merges both IMUs into stick-level series for the charts.
+  1. Resample both ends onto one uniform 104 Hz grid in the gateway timebase (linear interpolation; the two FIFOs never sample at exactly the same instants, in either topology).
+  2. Rotate each sample into the body frame with its `R_sb`.
+  3. **Centre specific force** = (f_red + f_blue) / 2. For a rigid body, f at r = f_centre + α × r + ω × (ω × r). The IMUs sit at r = ±88 cm on X, so the tangential and centripetal terms cancel exactly in the mean. Mounting tolerance leaves a small residual, which the tests bound.
+  4. **Angular rate** = (ω_red + ω_blue) / 2; **disagreement** = |ω_red − ω_blue|.
+  5. **Movement (linear acceleration)** = R_room · f_centre − g, using the fused orientation.
+  6. **Angular acceleration** = derivative of the combined angular rate after a zero-phase low-pass filter (cut-off a setting, default ~15 Hz).
+  7. A combined sample exists only where both ends have data; a clipped input marks the output as clipped.
+  - Computed once per session after fusion and cached with the fused series; LTTB then runs per viewport like any other series.
 - **CSV (decision Q10):** export and **import** with the schema in [§7](#-7-data-layer-and-export). Round-trip tested. Optional zip using the `zip` crate, so zipping also works on web.
 - **WASM:** `shirotaru-fusion` must compile to `wasm32-unknown-unknown` for the web build.
 
@@ -367,7 +377,8 @@ Start with `topology-single`. It has the fewest moving parts (no ESP-NOW, no syn
 ### Phase 3 — Flutter shell, bridge, BLE connection (1–2 weeks)
 
 - `flutter_rust_bridge`. **Synchronous FFI** calls for per-packet work (parse and fuse one ~100 ms packet), async calls for session-level work (open, export, import). On web, frb's WASM mode needs cross-origin isolation headers (COOP/COEP) on the host.
-- Theme from the [§4](#-4-visual-design-system-monochrome-simple-stick-recognisable) tokens (`ColorScheme.light` / `.dark`).
+- Theme from the [§4](#-4-visual-design-system-monochrome-simple-stick-recognisable) tokens (`ColorScheme.light` / `.dark`) and the overlay tints from [§15.7.5](#1575-charts).
+- **App shell per [§15](#-15-app-ui-specification):** `AdaptiveScaffold` with the five destinations, `go_router` with every route from §15.3 (screens may be placeholders), path URLs on web with an SPA fallback, the persistence layer from §15.4 (preferences document, `drift` database, last-route restore), and the shared components needed so far. Done when a restart reopens the last route with its filters on Android, iOS and web.
 - **BLE client** (`universal_ble` first, `flutter_reactive_ble` as the fallback; choose after testing reconnection on both platforms, see [§14.3](#143-app-flutter-app)). Permissions, given the minimum versions in [§1.3](#13-target-platforms):
   - **Android (`minSdk` 33):** `BLUETOOTH_SCAN` (with `neverForLocation`) and `BLUETOOTH_CONNECT`; `POST_NOTIFICATIONS` (runtime, needed for the foreground-service notification and the call-back); `FOREGROUND_SERVICE` plus `FOREGROUND_SERVICE_CONNECTED_DEVICE` (and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` if that type is used), required when targeting API 34+. The legacy `BLUETOOTH`/`ACCESS_FINE_LOCATION` permissions are not needed.
   - **iOS 26:** `NSBluetoothAlwaysUsageDescription`, notification authorisation, and the time-sensitive notifications entitlement for the call-back.
@@ -404,7 +415,8 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
 - **Derived metrics:** tip angular velocity, acceleration magnitude, per-plane error and accuracy against the target.
 - The series are prepared once per zoom level (LTTB per viewport) and held in a `ValueNotifier`, so gestures repaint only the chart.
 - **Export (decision Q10):** CSV or zipped CSV through the platform share sheet.
-- **Web:** this screen plus CSV import is the whole web app.
+- **Web:** this screen, the session list, the chart workspace and CSV import are the whole web app.
+- Screens, chart rules (any series, overlay of ≤ 4 sessions, X-Y scatter, presets), lineage and the next-session timing editor are specified in [§15.7](#157-screens).
 
 ### Phase 6 — Gamification: thrust drills and kata mode (3–4 weeks)
 
@@ -414,7 +426,7 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
   - **On target** (every used plane within the margin) → **silence**.
   - Default `marginPct` 50 % (22.5°). The user lowers it in settings as they improve; the drill screen shows it as accuracy (100 − margin %).
   - **Starter presets** (editable): thrust at shomen level (0°, 0°), rising (+30°, 0°), descending (−30°, 0°), all with roll ignored.
-- **Kata mode:** record a reference session (stored on the device only, decision Q3). Then apply **piecewise-linear time warps** ("slower here, faster here"). The warped reference supplies a target pose at each moment, and the same cue scheduler fires when the per-plane error (all three planes) exceeds the per-segment margin percentage, using the same `margin_deg` function. Design the warp model (monotonic knot list, evaluation, editing operations) and test it in `shirotaru-fusion` before building the UI.
+- **Kata mode ("follow a path"):** any recorded session can serve as the reference (stored on the device only, decision Q3). Every attempt is recorded as its own session and can in turn become the path for the next attempt (lineage, D21). Then apply **piecewise-linear time warps** ("slower here, faster here"). The warped reference supplies a target pose at each moment, and the same cue scheduler fires when the per-plane error (all three planes) exceeds the per-segment margin percentage, using the same `margin_deg` function. Design the warp model (monotonic knot list, evaluation, editing operations) and test it in `shirotaru-fusion` before building the UI.
 
 ## 🗄️ 6. Session Lifecycle Summary
 
@@ -422,9 +434,9 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
 
 ## 💾 7. Data Layer and Export
 
-- **Storage (decisions Q3, Q4):** on the device only, with one implicit user (no profiles). Each session is one append-only binary file of raw `shirotaru-proto` frames (cheap, lossless, can be re-fused when the algorithm improves) plus a metadata row in SQLite (date, duration, mode, calibration quaternion, gaps, firmware version). Size: ≈2.5 KB/s → ≈9 MB per hour.
-- **Kata references** are sessions flagged as references, with their warp model stored alongside.
-- **Web:** nothing is persisted; imported files are held in memory.
+- **Storage (decisions Q3, Q4):** on the device only, with one implicit user (no profiles yet). Each session is one append-only binary file of raw `shirotaru-proto` frames (cheap, lossless, can be re-fused when the algorithm improves) plus a metadata row in SQLite through `drift` (UUID, date, duration, mode, calibration quaternion, gaps, firmware version, and the UI fields in [§15.11](#1511-data-additions-required-by-the-ui)). Size: ≈2.5 KB/s → ≈9 MB per hour.
+- **Following a path:** any session can be followed. The follow-up stores `follows_id` and a frozen copy of the timing (warp model) it used; the editable next-session timing is a draft on the followed session.
+- **Web (D19):** imported sessions, presets, settings and view state persist in the browser: `drift` on SQLite WASM (OPFS, falling back to IndexedDB), raw frames in OPFS. Nothing leaves the browser.
 - **CSV export schema v1** (RFC 4180, `.` decimal separator, UTF-8, no comment lines; the version is identified by the exact header row):
 
   ```
@@ -433,7 +445,7 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
 
   - Times are µs since session-zero in the gateway's timebase. `end` is `red`/`blue`, the same in both topologies. SI columns are in the **calibrated body frame**, so the file replays without the device. Raw columns preserve exact values for round-trip import.
   - Non-sample rows leave the IMU columns empty and set `event` to one of `session_zero`, `re_zero`, `press_start`, `press_end`, `gap_start`, `gap_end`.
-  - A second file, `…_meta.json`, holds the calibration, full-scale ranges, firmware version and app version. It is included in the zip, and the plain-CSV export offers it as well.
+  - A second file, `…_meta.json`, holds the session UUID, name, notes, `follows_id` and timing snapshot, calibration, full-scale ranges, firmware version and app version. It is included in the zip, and the plain-CSV export offers it as well. Importing it keeps the session's UUID, so the session has the same URL on every device.
 
 - **Filename (decision Q10):** `shirotaru_<session start, ISO 8601 basic format, local time with offset>.csv`, e.g. `shirotaru_20261201T154714+0200.csv`. The basic format avoids `:`, which is invalid in Windows and some Android file names. The zip option produces `shirotaru_20261201T154714+0200.zip` containing the CSV and the metadata file.
 
@@ -468,7 +480,7 @@ The most important rule is still **hardware tests never block PRs**.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `shirotaru-proto`    | postcard round-trip, CRC, version handling, **property tests** on malformed frames                                                                                                                            | `cargo test`, `proptest`                                                                                                         |
 | `shirotaru-fw-logic` | debounce, still detector (1-minute sleep), ring-buffer wrap, cumulative ACK, gap detection, offset+skew estimator, FIFO timestamp reconstruction                                                              | `cargo test` on the host (crate is `no_std` outside `cfg(test)`)                                                                 |
-| `shirotaru-fusion`   | fusion against a **synthetic ground-truth trajectory**, LTTB/RDP, per-plane error (including near-vertical targets), `margin_deg` / accuracy, cue-interval mapping, time warp, drift detector, CSV round-trip | `cargo test`                                                                                                                     |
+| `shirotaru-fusion`   | fusion against a **synthetic ground-truth trajectory**, LTTB/RDP, per-plane error (including near-vertical targets), `margin_deg` / accuracy, cue-interval mapping, time warp, drift detector, CSV round-trip, **combined tips** (pure rotation about the centre → centre force = gravity only; pure translation → equals each tip; gap and clip propagation; resampling with offset sample instants) | `cargo test`                                                                                                                     |
 | Dart                 | widgets, theme tokens, chart-data transforms, cue scheduler, connection state machine, click/long-press derivation, golden images of key screens (including the 3D `CustomPainter`)                           | `flutter test`, with the Rust bridge **mocked** behind a Dart interface so plain `flutter test` does not need the native library |
 
 The firmware's hardware access sits behind small traits (`ImuRead`, `Clock`, `RadioSend`, `BleLink`). The real implementations bind to `esp-hal`; tests use synthetic sequences.
@@ -612,7 +624,7 @@ jobs:
 | Q1  | ACK protocol           | **10 s** without acknowledged progress → dedicated warning audio clip (recorded later; placeholder until then) plus banner. Cumulative ACK, ≥15 s ring buffer, `Gap` reporting.                                                                                                                                                                     | §3.1, §3.2, Phase 1, Phase 4 |
 | Q2  | Yaw drift              | **Session-zero before each session is enough.** The app detects suspected drift and shows a non-blocking banner that opens the reset view. Zero-angular-rate update is optional.                                                                                                                                                                    | §2, Phase 2, Phase 4         |
 | Q3  | Kata reference storage | **On the device only.**                                                                                                                                                                                                                                                                                                                             | §7, Phase 6                  |
-| Q4  | Users                  | **Single user**, no login or profiles.                                                                                                                                                                                                                                                                                                              | §0, §7                       |
+| Q4  | Users                  | **Single user**, no login or profiles for now; URLs and IDs prepared for later profiles/cloud (D18).                                                                                                                                                                                                                                                | §0, §7, §15.3                |
 | Q5  | Audio                  | **Low-latency synthesised soft beep** for cues; **pre-recorded clips** for messages when the phone is away (link/sync warning, call-back, low battery, stick sleeping).                                                                                                                                                                             | Phase 4, §8                  |
 | Q6  | Phone link             | **Phone ↔ gateway over BLE.** In `paired` the follower reaches the master over ESP-NOW.                                                                                                                                                                                                                                                             | §1.2, §3                     |
 | Q7  | Battery                | **Yes.** Telemetry on connect and every 30 s; one shared battery measured by the gateway.                                                                                                                                                                                                                                                           | §1.1, §3, Phase 1, Phase 3   |
@@ -636,10 +648,17 @@ jobs:
 | D15 | IMU orientation        | Mirrored: component side up, printed +X towards its own tip. Red `R_sb` = identity, blue `R_sb` = 180° about Z. Adjusted when the hardware exists.                                                                                                                                                                                                  | §2.2                         |
 | D16 | Deep sleep             | **Sleep after 1 minute without movement; wake on the button.** `PowerNotice` tells the app first.                                                                                                                                                                                                                                                   | §3, Phase 1, §8              |
 | D17 | Name                   | **Shirotaru** everywhere: `shirotaru-*` crates, BLE name `shirotaru-<id>`, `SHIROTARU_STICK_ID`, export files `shirotaru_<date-time>`.                                                                                                                                                                                                              | all                          |
+| D18 | URLs                   | **Owner-agnostic resource URLs** with UUID v4 IDs: `/sessions/<uuid>`. Future profiles only scope list routes (`/u/<profileId>/…`, reserved). Every screen has a URL; view state in query parameters.                                                                                                                                              | §15.3                        |
+| D19 | Web persistence        | **Web persists** imported sessions, presets, settings and view state in browser storage (`drift` on SQLite WASM/OPFS). Replaces "web persists nothing".                                                                                                                                                                                           | §1.3, §7, §15.4              |
+| D20 | Charts                 | Any series vs time, **X-Y scatter** (also across aligned sessions), **overlay ≤ 4 sessions** (session-zero or warp alignment), **saved presets**. One chart per view (no stacked charts), no cross-session trend charts, no formula series. Max 2 Y-axes. Overlay colour = session (four overlay tints), end = marker. | §15.7.5                      |
+| D21 | Lineage                | Every recording is its own session; **any session can be the path for the next** (chain/tree).                                                                                                                                                                                                                                                    | §7, §15.7.3, Phase 6         |
+| D22 | Wake lock              | Screen kept awake while Live is visible (setting, default on).                                                                                                                                                                                                                                                                                     | §15.7.1                      |
+| D23 | UI quality bar         | Everything remembered across restarts, except that a recording never resumes. WCAG 2.2 AA + 48 dp targets (72 dp for practice controls). Material 3 window size classes, 320 dp minimum, 200 % text.                                                                                                                                              | §15.4, §15.5, §15.8          |
+| D24 | Combined tips          | Chart setting **separate / combined / both** merges the two tips into stick-level movement (centre force, room-frame movement without gravity, angular rate and acceleration, tip speed, disagreement), computed in `shirotaru-fusion`.                                                                                                            | Phase 2, §9, §15.7.5         |
 
 ## ❓ 12. Remaining Open Questions
 
-All questions so far are answered and recorded as decisions (Q1–Q10, D1–D17).
+All questions so far are answered and recorded as decisions (Q1–Q10, D1–D24).
 
 **To verify when the hardware exists** (defaults are in place, so this does not block software work):
 
@@ -660,6 +679,12 @@ All questions so far are answered and recorded as decisions (Q1–Q10, D1–D17)
 | C4  | `paired`: the button is wired to the master (~1 m line), not to the follower.             | §1.1           |
 | C5  | The app's UI text is also localised in English, Finnish and Japanese, not only the clips. | §8             |
 | C6  | Clip wording in §8, especially the Finnish and Japanese texts.                            | §8             |
+| C7  | Chart limit of **8 visible series** (left blank in the answers; 8 assumed).               | §15.7.5        |
+| C8  | Five navigation destinations: Live, Sessions, Charts, Stick, Settings (web: 3).           | §15.2          |
+| C9  | Stopping from the UI asks for confirmation; a stick click stops directly.                 | §15.7.1        |
+| C10 | Next-session timing: segment speed 0.5–2× and an optional per-segment accuracy.           | §15.7.3        |
+| C11 | A killed recording is kept and marked "interrupted", never resumed.                       | §15.4          |
+| C12 | Combined tips: default mode **separate**; "movement" in the **room frame** with gravity removed; angular values in the body frame; angular-acceleration low-pass ~15 Hz. | Phase 2, §15.7.5 |
 
 ## ⚠️ 13. Risks
 
@@ -676,6 +701,8 @@ All questions so far are answered and recorded as decisions (Q1–Q10, D1–D17)
 | Audio jitter on some phones                                                  | Drill cues feel imprecise                                              | Synthesised tone; measure in Phase 4; adjustable lookahead                                                                                                            |
 | Yaw drift during long kata                                                   | Kata comparison inaccurate                                             | Session-zero, drift detector and banner; optional ZARU later                                                                                                          |
 | `fl_chart` performance with dense series                                     | Janky zoom                                                             | LTTB per viewport, `ValueNotifier` isolation                                                                                                                          |
+| Browser evicts or the user clears web storage                                | Imported sessions disappear on web                                     | Request persistent storage; Storage panel explains it; the original CSV/zip can be re-imported with the same UUID                                                     |
+| Persisted state from an older app version                                    | Crash or wrong view after an update                                    | Versioned preferences and `drift` migrations; invalid values fall back to defaults (§15.4)                                                                            |
 
 ## 📦 14. Libraries
 
@@ -753,9 +780,13 @@ The Flutter SDK version is pinned in `.fvmrc`. The SDK packages `flutter_localiz
 | [`fl_chart`](https://pub.dev/documentation/fl_chart/latest/)                                       | 1.3.2   | all          | 2D charts, `FlTransformationConfig` zoom and pan (Phase 5)                                                                |
 | [`vector_math`](https://pub.dev/documentation/vector_math/latest/)                                 | 2.4.4   | all          | Projection for the 3D `CustomPainter` ([§4](#-4-visual-design-system-monochrome-simple-stick-recognisable))               |
 | [`flutter_soloud`](https://pub.dev/documentation/flutter_soloud/latest/)                           | 5.4.3   | all          | Synthesised cue beep (waveform) and MP3 clips ([§8](#-8-audio-clip-catalogue))                                            |
-| [`sqflite`](https://pub.dev/documentation/sqflite/latest/)                                         | 2.4.6   | Android, iOS | Session metadata in SQLite ([§7](#-7-data-layer-and-export)). Web persists nothing, so no web driver is needed            |
+| [`drift`](https://pub.dev/documentation/drift/latest/)                                             | 2.35.4  | all          | SQLite database for session metadata, presets, timing drafts and view state ([§7](#-7-data-layer-and-export), [§15.11](#1511-data-additions-required-by-the-ui)), with schema migrations |
+| [`drift_flutter`](https://pub.dev/documentation/drift_flutter/latest/)                             | 0.3.1   | all          | Opens the database per platform: native SQLite on mobile, SQLite WASM on OPFS/IndexedDB on web (ship `sqlite3.wasm` and the drift worker in `web/`) |
 | [`path_provider`](https://pub.dev/documentation/path_provider/latest/)                             | 2.1.6   | Android, iOS | Folder for the binary session files                                                                                       |
-| [`shared_preferences`](https://pub.dev/documentation/shared_preferences/latest/)                   | 2.5.6   | all          | Settings: margin %, click/long-press thresholds, volume, language, remembered gateway MAC                                 |
+| [`shared_preferences`](https://pub.dev/documentation/shared_preferences/latest/)                   | 2.5.6   | all          | The versioned preferences document: settings and global UI state ([§15.4](#154-persistence-and-continue-where-i-left-off)) |
+| [`go_router`](https://pub.dev/documentation/go_router/latest/)                                     | 18.1.5  | all          | Routes and deep links from [§15.3](#153-urls-and-routes), path URLs on web                                                |
+| [`uuid`](https://pub.dev/documentation/uuid/latest/)                                               | 4.6.0   | all          | UUID v4 for sessions, presets and drafts                                                                                  |
+| [`wakelock_plus`](https://pub.dev/documentation/wakelock_plus/latest/)                             | 1.8.2   | Android, iOS | Keeps the screen on while Live is visible (D22)                                                                           |
 | [`share_plus`](https://pub.dev/documentation/share_plus/latest/)                                   | 13.3.1  | all          | Export through the share sheet (Phase 5)                                                                                  |
 | [`file_picker`](https://pub.dev/documentation/file_picker/latest/)                                 | 13.4.1  | all          | CSV/zip import, including the web viewer                                                                                  |
 | [`permission_handler`](https://pub.dev/documentation/permission_handler/latest/)                   | 13.0.2  | Android, iOS | Runtime permissions for Bluetooth and notifications (Phase 3)                                                             |
@@ -765,10 +796,321 @@ The Flutter SDK version is pinned in `.fvmrc`. The SDK packages `flutter_localiz
 | [`mocktail`](https://pub.dev/documentation/mocktail/latest/)                                       | 1.0.5   | dev          | Mocking the Rust bridge and BLE behind Dart interfaces ([§9](#-9-testing-strategy))                                       |
 | [`flutter_lints`](https://pub.dev/documentation/flutter_lints/latest/)                             | 6.0.0   | dev          | `flutter analyze` rules                                                                                                   |
 
-- **Not chosen:** [`flutter_blue_plus`](https://pub.dev/packages/flutter_blue_plus) 2.x is technically a good fit, but it is under its own [FlutterBluePlus License](https://github.com/chipweinberger/flutter_blue_plus/blob/master/LICENSE.md), which requires a commercial licence for for-profit use. Use it only if both BSD candidates fail the reconnection test and the licence is acceptable. `sqlite3_flutter_libs` is end-of-life. `archive` is not needed because zipping happens in Rust.
-- Live BLE on web is out of scope ([§1.3](#13-target-platforms)), so the BLE, storage, foreground-service and notification packages are used behind conditional imports and are never loaded on web.
+- **Not chosen:** [`flutter_blue_plus`](https://pub.dev/packages/flutter_blue_plus) 2.x is technically a good fit, but it is under its own [FlutterBluePlus License](https://github.com/chipweinberger/flutter_blue_plus/blob/master/LICENSE.md), which requires a commercial licence for for-profit use. Use it only if both BSD candidates fail the reconnection test and the licence is acceptable. `sqlite3_flutter_libs` is end-of-life (`drift_flutter` only pulls in its empty `+eol` stub; `sqlite3` 3.x bundles SQLite itself). `sqflite` is replaced by `drift` because web now persists data (D19). `flutter_adaptive_scaffold` is not used; a small in-house `AdaptiveScaffold` covers §15.5. `archive` is not needed because zipping happens in Rust.
+- Live BLE on web is out of scope ([§1.3](#13-target-platforms)), so the BLE, foreground-service and notification packages are used behind conditional imports and are never loaded on web. Storage (`drift`) runs on every platform, including web ([§15.4](#154-persistence-and-continue-where-i-left-off)).
 
-## 🔗 15. References
+## 🖥️ 15. App UI Specification
+
+This section specifies the app's screens, navigation, URLs, reusable components, responsiveness, accessibility and usability. It builds on the tokens in [§4](#-4-visual-design-system-monochrome-simple-stick-recognisable) and the flows in Phases 3–6.
+
+### 15.1 Principles
+
+1. **Glanceable from 2–3 m.** During practice the phone lies on the floor or a bench. Live and drill screens show their key numbers in **≥ 48 sp** type and work without touching the phone (stick button + audio).
+2. **Stick-button first, touch second.** Every session flow can be completed with the stick button alone (Phase 4). Touch controls duplicate the button; they never replace it.
+3. **Every feature ≤ 2 taps from its top-level destination**, and every place has a URL ([§15.3](#153-urls-and-routes)).
+4. **Nothing is forgotten.** Every setting, filter, selection, zoom and draft survives an app restart ([§15.4](#154-persistence-and-continue-where-i-left-off)).
+5. **One component per concept.** A thing that appears twice is a shared widget ([§15.6](#156-reusable-components)).
+6. **Accessible by default:** WCAG 2.2 AA, with large hit areas ([§15.8](#158-accessibility)).
+7. **Prepared for profiles and cloud, not built for them.** IDs and URLs are owner-agnostic now ([§15.3](#153-urls-and-routes)).
+
+### 15.2 Information architecture and navigation
+
+**Top-level destinations** (the navigation bar/rail):
+
+| Destination  | Contains                                                                                                   | Web    |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------ |
+| **Live**     | Connection status, live 3D stick, mode picker (free / thrust drill / follow a path), record and stop       | hidden |
+| **Sessions** | The list of recordings, import, session detail (overview, 3D replay, chart, next-session timing, lineage) | ✓      |
+| **Charts**   | The chart workspace: any series, overlay of several sessions, X-Y scatter, saved presets                   | ✓      |
+| **Stick**    | Connection, battery, firmware, **zero reset** (session-zero), floor-zero calibration, diagnostics          | hidden |
+| **Settings** | All settings, grouped and searchable; About and Help are linked from here and from the app-bar menu       | ✓      |
+
+**Secondary panels** (not in the nav bar, each with its own URL): Welcome / first run, Import, Drill presets, About, Licences, Help (glossary, frame diagram, button guide), Diagnostics, Storage, and the not-found / not-on-this-device page.
+
+**Always-visible status.** The app bar carries the shared `StatusStrip` (connection, battery, sync quality in `paired`). While a recording runs, a **recording bar** (`● 03:12 · Stop`) stays pinned on every screen, so leaving Live never hides that recording is on. Tapping it returns to Live.
+
+**Leaving Live while recording** does not stop the recording ([Phase 4](#phase-4--calibration-session-flows-live-view-audio-2-weeks)): rendering pauses and recording, cues and warnings continue.
+
+### 15.3 URLs and routes
+
+Routing uses `go_router` with **path URLs on web** (`usePathUrlStrategy`). The web host therefore needs an SPA fallback to `index.html` in addition to COOP/COEP (Phase 3). The same paths are used on mobile; they can later be opened from `https://<host>/…` links through Android App Links / iOS Universal Links (not in scope now).
+
+**Rules:**
+
+- Every persisted entity has a **UUID v4** created on the device: sessions, chart presets, drill presets and timing drafts. URLs contain **only IDs and view parameters**, never file paths, row numbers or data.
+- **Owner-agnostic resource URLs (decision D18).** A session is always `/sessions/<uuid>`, whoever owns it. When profiles and cloud arrive, only **list** routes gain an owner scope (`/u/<profileId>/sessions`). `/u/` is reserved now. Existing session links keep working because the UUID alone identifies the session.
+- **Precedence for view state:** URL parameters → the per-entity saved view state → global defaults. A URL without parameters therefore opens the view exactly as it was last left.
+- **Unknown or invalid parameters are ignored, not fatal.** Old links keep working after the UI changes.
+- **Every screen has a "Copy link" action.** On mobile it copies the path (usable once cloud exists); on web it copies the full URL.
+
+| Route                         | Screen                                         | Parameters (all optional)                                                                                                                                    | Web |
+| ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --- |
+| `/`                           | Redirect: last route, else `/welcome` (first run), else `/live` (mobile) or `/sessions` (web) | —                                                                                                            | ✓   |
+| `/welcome`                    | First run                                      | `step`                                                                                                                                                       | ✓   |
+| `/live`                       | Live view                                      | `mode=free\|drill\|follow`, `preset=<uuid>` (drill), `follow=<sessionId>`                                                                                    | —   |
+| `/drills`, `/drills/:presetId` | Drill preset list and editor                  | —                                                                                                                                                            | —   |
+| `/sessions`                   | Session list                                   | `q`, `mode`, `from`, `to` (ISO dates), `minDur`, `gaps`, `lineage=<rootId>`, `sort` (e.g. `-date`), `group=day\|week\|none`                                  | ✓   |
+| `/sessions/import`            | Import CSV / zip                               | —                                                                                                                                                            | ✓   |
+| `/sessions/:sessionId`        | Session overview                               | —                                                                                                                                                            | ✓   |
+| `…/:sessionId/replay`         | 3D replay                                      | `t` (s since session-zero), `speed`, `cam=top\|front\|side\|user\|free`, `trail=on\|off`, `ghost=on\|off`                                                    | ✓   |
+| `…/:sessionId/chart`          | Chart workspace with this session              | as `/charts`                                                                                                                                                 | ✓   |
+| `…/:sessionId/timing`         | Next-session timing editor                     | `seg` (selected segment)                                                                                                                                     | ✓   |
+| `…/:sessionId/lineage`        | Lineage (chain/tree of follow-ups)             | —                                                                                                                                                            | ✓   |
+| `/charts`                     | Chart workspace                                | `s=<uuid>,<uuid>…` (≤ 4), `preset=<uuid>`, `x=time\|<seriesKey>`, `y=<seriesKey>,…`, `tips=separate\|combined\|both`, `frame=body\|room`, `align=zero\|warp`, `from`, `to`, `t` | ✓   |
+| `/charts/presets/:presetId`   | Workspace with a preset applied                | as `/charts`                                                                                                                                                 | ✓   |
+| `/stick`                      | Stick panel                                    | —                                                                                                                                                            | —   |
+| `/stick/zero`                 | Zero reset (session-zero)                      | `return=<route>` (the drift banner returns to the recording)                                                                                                 | —   |
+| `/stick/floor-zero`           | Floor-zero calibration wizard                  | `step`                                                                                                                                                       | —   |
+| `/stick/diagnostics`          | Link quality, gaps, sync, bus errors           | —                                                                                                                                                            | —   |
+| `/settings`, `/settings/:section` | Settings                                   | `q` (settings search)                                                                                                                                        | ✓   |
+| `/about`, `/about/licenses`   | About, licences                                | —                                                                                                                                                            | ✓   |
+| `/help`, `/help/:topic`       | Help and glossary                              | —                                                                                                                                                            | ✓   |
+| `/u/:profileId/…`             | **Reserved** for future profile-scoped lists   | —                                                                                                                                                            | —   |
+| _anything else_               | Not found                                      | —                                                                                                                                                            | ✓   |
+
+A **series key** is a stable, readable string `<end>.<quantity>.<axis>`, e.g. `red.accel_si.x`, `blue.gyro_raw.mag`, `stick.plane_err.xz`. Keys are part of the URL and preset format; renaming one requires an alias.
+
+A session URL that does not resolve shows **"Not on this device"** with an **Import** action. Later, the same screen can offer "Sign in to load from cloud". The resolution goes through a `SessionRepository` interface; `LocalSessionRepository` is the only implementation now.
+
+### 15.4 Persistence and "continue where I left off"
+
+**What is remembered** (on every platform, including web, decision D19):
+
+| Kind                   | Examples                                                                                                     | Store                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Settings               | margin %, volume, thresholds, language, theme, units, battery warning level, remembered gateway              | `shared_preferences`, one versioned JSON document   |
+| UI state (global)      | last route, list filters/sort/grouping/search, nav rail expanded, pane split sizes, dismissed hints          | `shared_preferences`, same document                 |
+| Per-entity view state  | per session: replay cursor, speed, camera, trail/ghost toggles, last tab; per chart workspace: series, range | `drift` table `view_state(entity_id, json)`          |
+| Entities               | sessions (metadata), raw frames, chart presets, drill presets, timing drafts, lineage                        | `drift`; raw frames in files (mobile) / OPFS (web)  |
+| Drafts                 | unsaved session name and notes, timing edits                                                                 | auto-saved to `drift` as you type (debounced)       |
+
+**Rules:**
+
+- **Write-through, debounced** (≈ 300 ms) and flushed on `AppLifecycleState.paused`/`hidden`. No "Save" button for settings or view state.
+- **On start the app reopens the last route** with its saved view state, list scroll position and selection. Android process death is covered by the same mechanism, so `RestorationMixin` is not needed.
+- **Exception: recording.** A restart never resumes or starts a recording. If the app was killed while recording, the append-only file is kept: the session is closed at the last received frame and marked **interrupted**. The app opens Live in the idle state with a dismissable notice linking to that session. Auto-reconnecting to the remembered stick is allowed (setting, default on).
+- **Schema versioning.** The preferences document has `"v": n` and migration functions; `drift` has schema migrations. An unknown or invalid value falls back to its default and is logged; it never crashes the app.
+- **"Reset settings to defaults"** and **"Clear UI state"** are separate actions in Settings › Data. Neither deletes sessions.
+- **Web storage** is per browser and origin. The Storage panel shows usage, requests persistent storage (`navigator.storage.persist()`) and explains that clearing site data deletes the imported sessions.
+
+### 15.5 Responsive layout
+
+Breakpoints follow the Material 3 **window size classes** and live in one `Breakpoints` class. Layout decisions use the available width (`LayoutBuilder` / `MediaQuery.sizeOf`), **never the platform**.
+
+| Class       | Width (dp)  | Navigation                       | Panes                                                                                         |
+| ----------- | ----------- | -------------------------------- | --------------------------------------------------------------------------------------------- |
+| Compact     | < 600       | Bottom navigation bar            | One pane. Session detail uses tabs. Chart series picker and filters open as bottom sheets.   |
+| Medium      | 600–839     | Navigation rail                  | One pane, wider. Pickers are side sheets.                                                      |
+| Expanded    | 840–1199    | Navigation rail                  | **List–detail**: session list beside the detail. Replay and chart side by side.               |
+| Large       | 1200–1599   | Rail with labels                 | Three panes where useful: list · 3D replay · chart, with a shared cursor.                       |
+| Extra-large | ≥ 1600      | Rail with labels                 | As Large; the chart grows, side panels keep a maximum width.                                  |
+
+- **Minimum supported width 320 dp**, both orientations. Phone landscape uses the rail.
+- **Reading pages** (Settings, About, Help) have a maximum content width of ~720 dp; charts and 3D always fill the space.
+- **Text scaling up to 200 %** without clipping or overlap: no fixed heights around text, and rows wrap instead of truncating labels that carry meaning.
+- Pane splits are draggable on expanded+, have keyboard and numeric alternatives, and are remembered.
+- A small `AdaptiveScaffold` widget is written in-house; the `flutter_adaptive_scaffold` package is not used.
+- **Golden test matrix:** widths 360, 600, 840, 1280 and 1920 × light/dark × text scale 1.0/2.0 for key screens.
+
+### 15.6 Reusable components
+
+All components take colours only from the theme tokens, carry semantics labels, meet the [§15.8](#158-accessibility) target sizes, and have widget and golden tests. Screens are composed from them.
+
+| Component                                   | Used in                                  | Notes                                                                                                                                                                      |
+| ------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AdaptiveScaffold`                          | all                                      | Bar / rail / labelled rail by width; hosts `StatusStrip` and the recording bar                                                                                             |
+| `StatusStrip`                               | app bar                                  | Connection state, battery, sync quality (`paired`); each chip opens `/stick`                                                                                               |
+| `RecordingBar`                              | all, while recording                     | Elapsed time, mode, Stop; pinned                                                                                                                                           |
+| `AppBanner`                                 | Live, Replay, Stick                      | Drift, link stalled, low battery, follower missing, "not on this device". Icon + text + one action; non-blocking                                                           |
+| `EndBadge` / `EndLegend`                    | everywhere ends appear                   | Colour **plus** a localised letter (R/B, P/S, 赤/青) and a marker (● red end, ○ blue end). Colour is never the only cue                                                     |
+| `Stick3DView`                               | Live, Replay, Timing editor              | The `CustomPainter` from §4; camera presets, orbit/zoom, reset; optional trail and **ghost** (reference pose as an outline)                                                 |
+| `TimeScrubber`                              | Replay, Timing editor, Charts            | Play/pause, speed 0.25–2×, frame step, gap hatching, markers (re-zero, button presses)                                                                                      |
+| `ChartPanel`                                | Charts, session Chart tab                | `fl_chart` wrapper: series styling rules ([§15.7.5](#1575-charts)), two Y-axes, gap hatching, cursor, pinch/scroll zoom                                                    |
+| `RangeSelector`                             | Charts, Replay                           | Draggable handles **and** numeric from/to fields                                                                                                                           |
+| `SeriesPicker`                              | Charts                                   | Session × end × quantity × axis matrix, with the tips mode (separate / combined / both) and frame toggles; shows unit, enforces the caps with an explanation                |
+| `PlaneErrorBars`                            | Live (drill/follow), Replay              | XY/XZ/YZ error against the margin; "on target" text, not only colour                                                                                                       |
+| `AccuracyControl`                           | Live, Settings, Drill editor, Timing     | Margin slider presented as accuracy % (D11), with the degree value                                                                                                         |
+| `BigActionButton`                           | Live, Zero reset, Floor-zero             | ≥ 72 dp; record/stop/confirm                                                                                                                                               |
+| `SessionTile`                               | Sessions list, lineage, pickers          | Date, duration, mode icon + text, name, accuracy summary, lineage position, gap/interrupted/imported flags                                                                 |
+| `FilterBar`                                 | Sessions list, session pickers           | Search, filter chips, sort, grouping; state mirrored in the URL                                                                                                            |
+| `CheckList`                                 | Floor-zero, Zero reset, Welcome          | Live pass/fail rows with icon + text and the fix ("tilted 4° — lay the button face up")                                                                                    |
+| `StepFlow`                                  | Welcome, Floor-zero                      | Step indicator, Back/Next, resumable via `step`                                                                                                                            |
+| `TimingEditor`                              | Session › Timing                         | Warp knots on a timeline **and** an equivalent segment table with numeric fields                                                                                           |
+| `LineageView`                               | Session › Lineage, overview              | Chain/tree of follow-ups with accuracy per attempt                                                                                                                         |
+| `SettingTile` (switch, slider, choice, nav) | Settings, inline settings                | Label, current value, help text; the same tile can be embedded in a screen as a shortcut                                                                                   |
+| `UnitValue`, `DurationText`, `DateText`     | everywhere                               | Locale-aware formatting and the unit setting; consistent decimals                                                                                                          |
+| `EmptyState`, `ErrorState`, `LoadingState`  | everywhere                               | Explains what happened and offers the next action                                                                                                                          |
+| `UndoSnackBar`                              | delete, reset, remove from overlay       | 10 s undo instead of a confirmation dialog                                                                                                                                 |
+| `CopyLinkButton`                            | every detail screen                      | Copies the canonical URL                                                                                                                                                   |
+| `ShortcutHelp`                              | web/desktop                              | `?` shows keyboard shortcuts                                                                                                                                               |
+
+### 15.7 Screens
+
+#### 15.7.1 Live (`/live`)
+
+- **Compact:** the `StatusStrip` on top, `Stick3DView` filling the middle, a large info row (elapsed time, mode, and accuracy or the worst plane error), then the mode picker and `BigActionButton` at the bottom, within thumb reach.
+- **Expanded+:** the 3D view on the left; a side panel with mode, target, `PlaneErrorBars` and the button.
+- **Modes:** _Free_ (record only), _Thrust drill_ (pick a preset; edit in `/drills`), _Follow a path_ (pick any session; it uses that session's saved next-session timing). In Follow mode the 3D view shows the **ghost** of the time-warped reference next to the live stick, plus a progress bar along the path.
+- **States:** not connected (a connect card with one action), connecting, handshake failed (update firmware), connected-idle, recording, degraded (banner), stick sleeping.
+- **Stop from the UI** asks for confirmation in a bottom sheet with "Stop and save" as the default; a click on the stick button stops directly. A stopped recording is always saved, never discarded silently.
+- **Screen wake lock** (`wakelock_plus`) is held while Live is visible and released when leaving it (decision D22). It is a setting, default on.
+
+#### 15.7.2 Sessions list (`/sessions`)
+
+- **Every recording is a session**, including every attempt that follows an earlier path (decision D21). Sessions are grouped by day (or week, or none) and sorted newest first by default.
+- **Filters:** free text (name, notes), mode, date range, minimum duration, has gaps, interrupted, lineage ("everything that follows X"). Filters are chips, mirrored in the URL and remembered.
+- **Row actions:** open; long-press or checkbox for multi-select → **Compare in charts** (≤ 4), **Export**, **Delete** (with undo).
+- **Expanded+:** list–detail, so selecting a row opens the overview beside the list without losing the list scroll position.
+- **Empty states:** mobile → "Record your first session" (→ Live); web → "Import a CSV or zip" with drag-and-drop.
+
+#### 15.7.3 Session detail (`/sessions/:id`)
+
+The header shows an editable name, date, duration, mode, accuracy, flags and "follows ‹session›" as a link. Tabs (compact) or panes (expanded+):
+
+- **Overview:** summary metrics, notes (auto-saved), gaps and re-zero markers, firmware/app version, actions (Follow this path → Live, Export, Copy link, Delete).
+- **Replay:** `Stick3DView` + `TimeScrubber`. Camera presets: _front_ (from shomen), _user_ (from behind the user), _side_, _top_, free orbit. The trail is labelled "approximate tip path" (§2.3). For a follow-up session, the ghost shows the path it followed.
+- **Chart:** `ChartPanel` with this session pre-selected ([§15.7.5](#1575-charts)).
+- **Next-session timing (`/timing`):** the warp editor for **the next session that follows this one**. The reference timeline is split into segments; each segment has a **speed** (0.5–2×, "slower here, faster here") and an optional **accuracy** override. Knots can be dragged on the timeline, or the same values edited in the segment table. Preview plays the warped ghost. Edits are a draft saved automatically; a follow-up session **stores a frozen copy** of the timing it used. "Reset to 1×" returns the timing to the recording's original pace.
+- **Lineage:** the chain/tree from the root recording through all attempts. Any attempt can itself become the path for the next one, so the lineage can branch. Each node shows its date and accuracy, and **Compare** overlays any of them in Charts.
+
+#### 15.7.4 Stick (`/stick`) and zero reset
+
+- **Stick panel:** connection card (state, name `shirotaru-<id>`, Connect / Disconnect / Forget), battery, firmware and protocol versions, topology, IMU part per end, fitted optional pins, sync quality (`paired`), last floor-zero date. Links: **Zero reset**, **Floor-zero calibration**, **Diagnostics**.
+- **Zero reset (`/stick/zero`):** a single screen with large text: "Hold the stick still in the start pose", a `CheckList` (still, level where relevant), progress, and done. It can be confirmed by a stick click. When it is opened from the drift banner, it returns to the recording (`return=`).
+- **Floor-zero (`/stick/floor-zero`):** a `StepFlow` (pose instructions with a diagram → live §2.2 checks → "red points at shomen" confirmation → saved). Each failed check says how to fix it.
+- **Diagnostics:** link RSSI, packets/s, ACK lag, gaps, sync residual (`paired`), bus error counters, and a "Copy diagnostics" action.
+
+#### 15.7.5 Charts (`/charts`)
+
+One chart per view (stacked charts are not in scope, decision D20), linked to the 3D replay cursor when a single session is shown.
+
+- **Series (any value set):** for each session, end (red, blue, or stick-level) × quantity × axis. Quantities: accelerometer and gyroscope in raw counts or SI, orientation (roll/pitch/yaw), tip angular velocity, acceleration magnitude, per-plane error (XY/XZ/YZ) and accuracy against the target. Axis: X, Y, Z or magnitude.
+- **X-axis:** time (s since session-zero) **or any series** (X-Y scatter). Scatter also works across overlaid sessions, using the chosen alignment.
+- **Overlay:** up to **4 sessions**. Alignment: **session-zero**, or **warp** (map the follow-up onto its reference's timeline; only within one lineage), plus a manual offset.
+- **Styling rules:**
+  - One session: **colour = end** (red/blue), **line style = axis** (solid X, dashed Y, dotted Z, thick magnitude). **Combined** series use `onSurface` with no end marker.
+  - Overlay: **colour = session**, using four overlay tints (below), and **end = marker** (● red end, ○ blue end, no marker for combined). Line style is still the axis. The legend always spells out session, end (or "combined") and axis in text.
+- **Limits** (explained in the picker when hit): at most **8 visible series**; at most **2 Y-axes** (two different units), and a series with a third unit is rejected with a message; at most 4 overlaid sessions. Raw counts and SI values of the same quantity count as different units.
+- **Tips: separate / combined / both (decision D24).** A workspace setting (`tips=` in the URL, stored in presets, default in Settings › Charts) that merges the two tips into one stick-level movement:
+  - **Separate:** red and blue series as picked.
+  - **Combined:** the end dimension in the `SeriesPicker` collapses to "stick"; each picked tip series is replaced by its combined equivalent (`red.accel_si.x` → `stick.accel_si.x`), and the series count drops accordingly. Raw counts have no combined form; they are hidden with a note ("raw counts are per sensor").
+  - **Both:** combined plus the tips, for comparison (counts against the 8-series limit).
+  - The calculations are done in `shirotaru-fusion` ([Phase 2](#phase-2--rust-core-fusion-and-analysis-primitives-23-weeks), "Combined tips"); Dart only selects and draws.
+
+  | Combined quantity (key)                            | Meaning                                                                                                                                        | Frame option                     |
+  | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+  | `stick.accel_si.{x,y,z,mag}`                       | Specific force at the **stick centre**: mean of both accelerometers in the body frame. Rotation terms cancel because the IMUs sit at ±88 cm. | body                             |
+  | `stick.lin_accel.{x,y,z,mag}`                      | **Movement** of the centre: centre acceleration rotated to the room frame with gravity removed                                                 | room (default) / body            |
+  | `stick.gyro_si.{x,y,z,mag}`                        | Angular rate of the stick: mean of both gyroscopes in the body frame (same rigid-body rotation, √2 less noise)                                | body (default) / room            |
+  | `stick.ang_accel.{x,y,z,mag}`                      | Angular acceleration: low-pass derivative of the combined angular rate                                                                         | body / room                      |
+  | `stick.tip_speed.mag`                              | Tip speed around the centre, \|ω × r\| with r = 91 cm (equal for both tips)                                                                    | —                                |
+  | `stick.tip_disagreement.mag`                       | Gyroscope disagreement between the tips; ~0 for a healthy rigid stick. Diagnostic, also feeds the drift detector                              | —                                |
+  | `stick.orientation.*`, `stick.plane_err.*`, `stick.accuracy` | Already stick-level; unchanged                                                                                                   | —                                |
+
+  - **Frame:** combined vector quantities offer a frame choice (`frame=body|room`); room-frame values use the fused orientation and the floor-zero calibration.
+  - **Gaps and saturation:** a combined sample exists only where **both** tips have data; a gap on either tip is a gap in the combined series. Samples where either accelerometer or gyroscope is at full scale are marked as clipped (a dotted segment) instead of being averaged silently.
+- **Presets:** save the current series/X/alignment as a named preset (UUID). Presets are listed in the workspace, are reusable on any session set, and open at `/charts/presets/<uuid>`.
+- **Accessible alternative:** a **Data table** toggle shows the visible series as a table of values at the cursor, and a text summary (min/max/mean per series) is exposed to screen readers.
+
+**Overlay tints** (a new token group, used **only** for overlaid sessions; contrast ≥ 4.5:1 against `surfaceRaised`):
+
+| Token         | Light     | Dark      | Contrast light / dark (on `surfaceRaised`) |
+| ------------- | --------- | --------- | ------------------------------------------ |
+| `overlay1`    | `#B26200` | `#FFB74D` | 4.5 / 9.6                                  |
+| `overlay2`    | `#00796B` | `#4DB6AC` | 5.3 / 6.8                                  |
+| `overlay3`    | `#8E24AA` | `#CE93D8` | 7.0 / 7.0                                  |
+| `overlay4`    | `#6D6D00` | `#DCE775` | 5.5 / 12.5                                 |
+
+They are chosen to stay clearly away from the `stickRed` / `stickBlue` hues, so an overlay colour is not mistaken for an end.
+
+#### 15.7.6 Settings (`/settings`)
+
+Grouped sections, each with its own URL, and a **search field** that matches setting names, descriptions and synonyms in the current language:
+
+| Section       | Settings                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Training      | Default accuracy (margin %), cue volume, cue pitch, minimum cue interval, drill presets link                                    |
+| Stick         | Auto-reconnect, remembered stick (forget), click / long-press thresholds, battery warning level                                |
+| Audio         | Clip volume, **test each clip and the beep**                                                                                   |
+| Display       | Theme (system/light/dark), keep screen awake in Live, reduce motion (system/on/off), 3D detail level                           |
+| Units         | Angles (° / rad), acceleration (m/s² / g), angular rate (°/s / rad/s)                                                           |
+| Charts        | Default tips mode (separate / combined / both), default frame for combined values (body / room)                                |
+| Language      | App and clip language (system / en / fi / ja)                                                                                  |
+| Data          | Default export format (CSV / zip), storage usage, persistent storage (web), reset settings, clear UI state, delete all data    |
+
+Inline shortcuts reuse the same `SettingTile`: for example, Live's accuracy chip opens the accuracy setting in a sheet.
+
+#### 15.7.7 About, Help and first run
+
+- **About (`/about`):** app version and build, Rust core version, protocol version, last-seen firmware, data location ("stored only on this device / in this browser"), source link, licences (`showLicensePage`), credits.
+- **Help (`/help`):** glossary (shomen, floor-zero, session-zero, red/blue end), the frame diagram from §2.1, stick-button guide (click vs long press), what the trail means, accuracy explained.
+- **First run (`/welcome`):** what Shirotaru does → why each permission is needed (shown **before** the OS prompt) → connect the stick → floor-zero → done. It can be skipped and resumed. On web the flow is: what the viewer does → import.
+
+### 15.8 Accessibility
+
+Target: **WCAG 2.2 level AA**, plus the AAA target size (2.5.5) for all controls.
+
+- **Hit areas:** at least **48 × 48 dp** with 8 dp spacing for every interactive element; **≥ 72 dp** for session controls (record, stop, confirm zero) and for anything used during practice. Small visual icons get padded hit areas.
+- **Contrast:** text ≥ 4.5:1; large text, UI component boundaries, focus indicators and chart lines ≥ 3:1. Measured contrast of the §4 tokens:
+
+  | Token on `surface` / `surfaceRaised` | Light       | Dark        | Use                                     |
+  | ------------------------------------ | ----------- | ----------- | --------------------------------------- |
+  | `onSurface`                          | 16.3 / 17.4 | 16.0 / 14.2 | ✓ text                                  |
+  | `onSurfaceMuted`                     | 5.0 / 5.3   | 7.2 / 6.4   | ✓ text, input outlines, focus ring      |
+  | `stickRed`                           | 5.3 / 5.6   | 5.4 / 4.8   | ✓ text and lines                        |
+  | `stickBlue`                          | 5.4 / 5.8   | 7.1 / 6.3   | ✓ text and lines                        |
+  | `divider`                            | 1.2 / 1.3   | 1.3 / 1.2   | **decoration only**, never a boundary that carries meaning |
+
+- **Red and blue are only 1.0–1.3:1 apart in luminance**, so in greyscale and for some colour-vision deficiencies they look the same. **End identity is therefore always doubled** with the `EndBadge` letter and marker shape. The same applies to status: on-target, warnings and errors always have an icon and text.
+- **Screen readers:** every control has a semantics label (tooltips double as labels); state changes (connected, recording started/stopped, drift suspected, zero done) are announced as live regions; the 3D view exposes the current pose as text (elevation, azimuth, roll); charts offer the data table and summary (§15.7.5).
+- **No drag-only operations (WCAG 2.5.7):** range selector, timing knots, pane splits and the scrubber all have buttons or numeric fields as alternatives.
+- **Keyboard (web/desktop):** full operability with a visible focus ring; shortcuts: Space play/pause, ←/→ step frame, Shift+←/→ step 1 s, +/− zoom, `R` reset camera, `/` search, `?` shortcut help.
+- **Text scaling** to 200 % ([§15.5](#155-responsive-layout)); **reduce motion** follows the OS (`MediaQuery.disableAnimations`) with an override. Nothing animates or autoplays without the user's action.
+- **Audio and visual parity:** every audio clip has a matching banner or notification, and every visual warning that matters during practice has a clip or a cue.
+- **Tests:** widget tests use `meetsGuideline(androidTapTargetGuideline)`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline` and `textContrastGuideline` on every screen; a manual TalkBack and VoiceOver pass and a keyboard-only web pass are on the release checklist.
+
+### 15.9 Usability
+
+- **Consistent placement:** the primary action of a screen is in the same place every time (bottom on compact, top-right on expanded+); destructive actions are in the overflow menu.
+- **Undo over confirm:** delete, reset and remove-from-overlay show an `UndoSnackBar`. Only irreversible bulk actions (delete all data) and stopping a recording from the UI ask for confirmation.
+- **Contextual shortcuts:** a value that can be changed shows where to change it (Live accuracy chip → accuracy setting, drift banner → zero reset, battery chip → stick panel).
+- **Plain language** with glossary tooltips on dojo terms; numbers always show units.
+- **First-use hints** appear once per feature, can be dismissed, and are remembered.
+- **Empty, loading and error states** always say what to do next. Errors that the user can fix (permission denied, Bluetooth off, stick asleep, wrong firmware) link straight to the fix.
+- **Findability check:** before each release, run these tasks on a phone and on a 1920 px browser. Each must be doable without help in ≤ 2 taps from the destination:
+  1. Start a thrust drill at 70 % accuracy.
+  2. Re-zero during a recording.
+  3. Find last week's sessions that follow a given recording.
+  4. Make the first half of a recording 20 % slower for the next attempt.
+  5. Overlay two attempts and plot blue-end angular rate magnitude.
+  6. Save that chart as a preset and open it via its link after a restart.
+  7. Change the cue volume.
+  8. Find the app and firmware versions.
+
+### 15.10 Localisation and formatting
+
+- English, Finnish and Japanese UI ([§8](#-8-audio-clip-catalogue)). Layouts assume **Finnish strings can be ~40 % longer** than English; no fixed-width labels.
+- A Japanese font (Noto Sans JP) is bundled alongside the Latin font, so goldens and web render the same glyphs.
+- Dates, times, numbers and durations go through `intl` in the app language; units follow the Units setting.
+- The `EndBadge` letters are localised (R/B, P/S, 赤/青). Internal series keys and URLs are not.
+
+### 15.11 Data additions required by the UI
+
+These extend [§7](#-7-data-layer-and-export):
+
+| Entity / field                                        | Purpose                                                                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `session.id` (UUID v4)                                | URL identity; also written to `…_meta.json`, so a re-imported session keeps its ID and URL. Import with an existing ID opens the existing session instead of duplicating it |
+| `session.name`, `session.notes`                       | Shown and searched in the list                                                                            |
+| `session.follows_id`, `session.timing_snapshot`       | Lineage (chain/tree) and the frozen timing the attempt followed                                           |
+| `session.interrupted`, `session.imported_at`          | Flags in the list                                                                                         |
+| `session.owner_id` (nullable, always null now)        | Reserved for profiles/cloud; no UI                                                                        |
+| `timing_draft(session_id, json)`                      | The next-session timing being edited                                                                      |
+| `chart_preset(id, name, json, v)`                     | Saved chart configurations (series keys, X, alignment, tips mode, frame)                                  |
+| `drill_preset(id, name, target, margin_pct)`          | Thrust drill presets (C2 starters seeded on first run)                                                    |
+| `view_state(entity_id, json, v)`                      | Per-session and per-workspace view state                                                                  |
+
+## 🔗 16. References
 
 - ESP-NOW (ESP32-C3): https://docs.espressif.com/projects/esp-idf/en/latest/esp32c3/api-reference/network/esp_now.html
 - `esp-hal` / `esp-radio`: https://github.com/esp-rs/esp-hal
