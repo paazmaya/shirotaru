@@ -306,7 +306,7 @@ All message types live in the **`shirotaru-proto`** crate (`no_std`, no allocato
 
 - The app sends a **cumulative ACK** roughly every 500 ms. The gateway frees buffered packets up to the ACKed `seq` and, after a reconnect, re-sends from the first unacknowledged `seq`.
 - `paired`: follower → master relies on ESP-NOW's MAC-layer acknowledgement plus `seq`. The follower re-sends from its own buffer until the master has the data.
-- **10 s without progress** (no new ACKed data on the app side, or in `paired` the follower's data missing at the master) → the app plays a **dedicated warning audio clip** (to be recorded later; a placeholder clip ships until then) and shows a banner. The firmware keeps sampling and buffering throughout; button presses never interrupt the sample stream.
+- **10 s without progress** triggers a matching banner and warning clip ([§8](#-8-audio-clip-catalogue)): `link_stalled` for the phone–gateway link, or `follower_stalled` for missing blue-end data in `paired` while the phone link is healthy. If the phone link is stalled, play only `link_stalled`; the app cannot determine whether the follower is also missing. The firmware keeps sampling and buffering throughout; button presses never interrupt the sample stream.
 - If the buffer still overflows, the gateway sends a `Gap` message. Gaps are stored with the session and shown in charts and the replay as hatched regions.
 - **Phone link loss during recording:** warn after 10 s as above, but keep the session open for **30 s from last data progress**. If the gateway reconnects within that window with the same `boot_id`, continue in the same session, recover unacknowledged packets, and mark unrecoverable samples as gaps. If the grace period expires or the gateway reports a different `boot_id`, save the session as interrupted. Reconnecting later can restore the connection, but never restarts the recording.
 - **Follower loss with a healthy phone link (`paired`):** keep recording the red end in the same session without applying the phone-link grace deadline. Warn after 10 s without follower data, recover buffered blue-end data when possible, and mark unrecoverable intervals as blue-end gaps. This does not decide which coaching cues remain available during the gap.
@@ -541,9 +541,9 @@ All Rust ↔ Dart crossings use typed `thiserror` error enums (`BridgeError`) an
 - **Live view (battery-conscious):** fusion runs at 104 Hz in Rust; the UI samples the latest pose at **20 Hz** with exponential smoothing and draws only the stick and a short trailing polyline. Chart layout is skipped. Rendering pauses when the app is backgrounded or the screen is off; **recording, drill cues and warnings continue**.
 - **Audio (decision Q5):**
   - **Cue beeps:** a low-latency synthesised tone, generated rather than played from a file. Use a soft envelope (≈10 ms attack/release), a mid frequency (≈600–900 Hz) and a user-adjustable volume, so it is less annoying. A library with waveform generation such as `flutter_soloud` is the candidate; **measure the jitter on the target phones in this phase**.
-  - **Pre-recorded clips** for when the phone is not close: link/sync stalled (Q1), call-back (long press), low battery, stick going to sleep. In English, Finnish and Japanese. Every clip, its spoken words, filename and format are listed in **one place**, the [audio clip catalogue (§8)](#-8-audio-clip-catalogue). Placeholders ship until the real recordings exist.
+  - **Pre-recorded clips** for when the phone is not close: phone-link stall, missing blue-end data, call-back (long press), low battery and stick going to sleep. In English, Finnish and Japanese. Every clip, its spoken words, filename and format are listed in **one place**, the [audio clip catalogue (§8)](#-8-audio-clip-catalogue). Placeholders ship until the real recordings exist.
 
-**Done when:** floor-zero rejects a tilted or moving stick, the session flow works using only the stick button, cue jitter is < 20 ms on both test phones, and long press triggers the call-back with the screen off.
+**Done when:** floor-zero rejects a tilted or moving stick, the session flow works using only the stick button, cue jitter is < 20 ms on both test phones, and long press triggers the call-back with the screen off. Verify the separate stall warnings after 10 s and that a stalled phone link suppresses the blue-end clip. Listen to all three language versions and check the 3 s clip limit.
 
 ### Phase 5 — Post-session analysis (3–4 weeks)
 
@@ -635,13 +635,14 @@ Records: [len: u16 LE][kind: u8][payload: len B][crc16: u16 LE] ... (repeated un
 
 This section is the **single source of truth** for pre-recorded clips. Clips exist only for warnings that interrupt practice; non-blocking banners are visual only ([§15.8](#158-accessibility)). When the repository is created it moves to `app/assets/audio/README.md` and this section links there. Cue beeps are synthesised at runtime ([Phase 4](#phase-4--calibration-session-flows-live-view-audio-3-weeks)) and are not clips.
 
-**Languages:** English (`en`), Finnish (`fi`) and Japanese (`ja`). The clip language follows the app language setting, which defaults to the device locale and falls back to English. The app's UI text uses the same three languages (Flutter `gen-l10n`).
+**Languages (C5):** English (`en`), Finnish (`fi`) and Japanese (`ja`) for both UI and clips from the first release. The clip language follows the app language setting, which defaults to the device locale and falls back to English. The UI uses Flutter `gen-l10n`.
 
 **Files:** `app/assets/audio/<lang>/<id>.mp3`, e.g. `app/assets/audio/fi/battery_low.mp3`.
 
 | ID               | Trigger                                                                  | English                                              | Finnish                                           | Japanese                                                           |
 | ---------------- | ------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------ |
-| `link_stalled`   | 10 s without ACK progress, or follower data missing at the master (§3.2) | "Stick connection lost. Check the stick."            | "Yhteys sauvaan katkesi. Tarkista sauva."         | 「スティックとの接続が切れました。スティックを確認してください。」 |
+| `link_stalled`   | 10 s without phone-link data progress (§3.2) | "Phone link interrupted." | "Yhteys puhelimeen katkesi." | 「スマホとの通信が途切れました。」 |
+| `follower_stalled` | `paired`: 10 s without blue-end data while the phone link is healthy (§3.2) | "Blue-end data missing." | "Sinisen pään tiedot puuttuvat." | 「青側のデータが届いていません。」 |
 | `callback`       | Long press on the stick button (Phase 4)                                 | "The stick is calling. Please return to the app."    | "Sauva kutsuu. Palaa sovellukseen."               | 「スティックが呼んでいます。アプリに戻ってください。」             |
 | `battery_low`    | Stick battery below the warning threshold (e.g. 15 %, Phase 3)           | "Stick battery low."                                 | "Sauvan akku on vähissä."                         | 「スティックの電池残量が少なくなっています。」                     |
 | `stick_sleeping` | `PowerNotice(no_motion)`: the applicable stillness timeout elapsed (Phase 1) | "Stick going to sleep. Press the button to wake it." | "Sauva menee lepotilaan. Herätä se painikkeella." | 「スティックがスリープします。ボタンを押すと起動します。」         |
@@ -805,11 +806,11 @@ jobs:
 
 | #   | Topic                    | Decision                                                                                                                                                                                                                                                                                                                                              | Applied in                   |
 | --- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Q1  | ACK protocol             | **10 s** without acknowledged progress → dedicated warning audio clip (recorded later; placeholder until then) plus banner. Cumulative ACK, ≥15 s ring buffer, `Gap` reporting.                                                                                                                                                                       | §3.1, §3.2, Phase 1, Phase 4 |
+| Q1  | ACK protocol | **10 s** without progress → matching warning clip and banner; distinguish the phone link from missing follower data (C6). Cumulative ACK, ≥15 s ring buffer, `Gap` reporting. | §3.1, §3.2, Phase 1, Phase 4 |
 | Q2  | Yaw drift                | **Session-zero, plus magnetometer heading hold and gyro-bias estimation, is enough.** The magnetometers bound the yaw drift ([§2.5](#25-magnetometers-and-heading-hold)); the app shows a non-blocking banner that opens the reset view only when the heading can no longer be held. The zero-angular-rate (bias) update is part of the design (D33). | §2.5, Phase 2, Phase 4       |
 | Q3  | Kata reference storage   | **On the device only.**                                                                                                                                                                                                                                                                                                                               | §7, Phase 6                  |
 | Q4  | Users                    | **Single user**, no login or profiles for now; URLs and IDs prepared for later profiles/cloud (D18).                                                                                                                                                                                                                                                  | §0, §7, §15.3                |
-| Q5  | Audio                    | **Low-latency synthesised soft beep** for cues; **pre-recorded clips** for messages when the phone is away (link/sync warning, call-back, low battery, stick sleeping).                                                                                                                                                                               | Phase 4, §8                  |
+| Q5  | Audio | **Low-latency synthesised soft beep** for cues; **pre-recorded clips** for phone-link stall, missing blue data, call-back, low battery and stick sleeping. | Phase 4, §8 |
 | Q6  | Phone link               | **Phone ↔ gateway over BLE.** In `paired` the follower reaches the master over ESP-NOW.                                                                                                                                                                                                                                                               | §1.2, §3                     |
 | Q7  | Battery                  | **Yes.** Telemetry on connect and every 30 s; one shared battery measured by the gateway.                                                                                                                                                                                                                                                             | §1.1, §3, Phase 1, Phase 3   |
 | Q8  | End identity             | **Friendly names "Red end" / "Blue end" from constants** in `shirotaru-proto`. Data is tagged by end, not board; firmware roles come from the build-time topology, not a MAC table.                                                                                                                                                                   | §1.2, Phase 3                |
@@ -867,12 +868,14 @@ jobs:
 | C12 | Combined chart defaults | New charts default to Combined; Separate and Both remain available. Movement defaults to gravity-free acceleration in the room frame, angular values to the body frame, and the angular-acceleration low-pass to ~15 Hz. | Phase 2, §15.7.5 |
 | C2 | Starter thrust presets | Keep the three editable starters: level, rising +30°, and descending −30°, facing shomen with roll off. | Phase 6 |
 | C10 | Timing editor | Keep 0.5–2× pace per segment with an optional orientation tolerance override. Changing pace also changes speed targets and beat timing. | Phase 2, Phase 6, §15.7.3 |
+| C5 | Release languages | Ship English, Finnish and Japanese for both the UI and spoken clips from the first release. | §8, §15.10 |
+| C6 | Warning clip wording | Use distinct phone-link and blue-end data warnings, with phone-link priority if stalled. Keep the existing call-back, low-battery and sleep copy. The approved text is in §8. | §3.2, §8, §15.8 |
 | C11 | App termination | Recover valid data and offer manual resume only on the same gateway and boot within the 30 s recovery window. Never auto-resume; otherwise save as interrupted. | §7.1, §15.4 |
 | C9  | Stop confirmation | Phone Stop asks for confirmation; one stick click stops directly. Both save the session. | §15.7.1, §15.9 |
 
 ## ❓ 12. Remaining Open Questions
 
-Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questions below are for review in topic order. Existing defaults stay in effect until confirmed or changed.
+The software review is complete. Decisions are recorded in [§11](#-11-decisions-log); the remaining checks are for the prototype, not open software decisions.
 
 ### 12.1 Software decisions, in review order
 
@@ -881,14 +884,7 @@ Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questi
 3. **Drills and kata:** Decided (C1, C2, C10, D43–D45).
 4. **Session exchange and replay:** Decided (D46, D47).
 5. **Charts and navigation:** Decided (C7, C8, C12).
-6. **Language and audio copy:** C5 (UI languages), C6 (clip wording).
-
-**Defaults awaiting confirmation:**
-
-| #   | Default | Where |
-| --- | ------- | ----- |
-| C5  | The app UI is localised in English, Finnish and Japanese, not only the clips. | §8 |
-| C6  | Clip wording in §8, especially the Finnish and Japanese texts. | §8 |
+6. **Language and audio copy:** Decided (C5, C6).
 
 ### 12.2 Prototype checklist (not for software review)
 
@@ -1317,7 +1313,7 @@ Target: **WCAG 2.2 level AA**, plus the AAA target size (2.5.5) for all controls
 - **No drag-only operations (WCAG 2.5.7):** range selector, timing knots, pane splits and the scrubber all have buttons or numeric fields as alternatives.
 - **Keyboard (web/desktop):** full operability with a visible focus ring; shortcuts: Space play/pause, ←/→ step frame, Shift+←/→ step 1 s, +/− zoom, `R` reset camera, `/` search, `?` shortcut help.
 - **Text scaling** to 200 % ([§15.5](#155-responsive-layout)); **reduce motion** follows the OS (`MediaQuery.disableAnimations`) with an override. Nothing animates or autoplays without the user's action.
-- **Audio and visual parity:** every audio clip has a matching banner or notification. Warnings that **interrupt practice** (link stalled, battery low, stick sleeping, call-back) always have a clip. Non-blocking banners (drift, magnetic disturbance, sync degraded, follower missing) are visual only; they are handled at the next pause or session start.
+- **Audio and visual parity:** every audio clip has a matching banner or notification. The phone-link stall, 10 s blue-end data stall, low battery, stick sleep and call-back have clips; when the phone link is stalled it takes priority over the blue-end warning. Drift, magnetic disturbance and degraded sync without a data stall are visual only.
 - **Tests:** widget tests use `meetsGuideline(androidTapTargetGuideline)`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline` and `textContrastGuideline` on every screen; a manual TalkBack and VoiceOver pass and a keyboard-only web pass are on the release checklist.
 
 ### 15.9 Usability
