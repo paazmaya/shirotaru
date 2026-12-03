@@ -221,11 +221,11 @@ The **thrust direction** is the body +X axis (blue → red, i.e. the direction t
 
 **Per-plane error.** The error rotation `q_err = q_target⁻¹ ⊗ q_actual` is converted to a rotation vector in the target frame. Its three components are the errors in the three planes:
 
-| Plane | Rotation about | Meaning                   | Thrust drills                     | Kata mode |
-| ----- | -------------- | ------------------------- | --------------------------------- | --------- |
-| XY    | Z              | left/right (azimuth)      | used                              | used      |
-| XZ    | Y              | up/down (elevation)       | used                              | used      |
-| YZ    | X              | twist of the stick (roll) | ignored unless the target sets it | used      |
+| Plane | Rotation about | Meaning                   | Thrust drills                     | Follow a path       |
+| ----- | -------------- | ------------------------- | --------------------------------- | ------------------- |
+| XY    | Z              | left/right (azimuth)      | used                              | selectable; default on |
+| XZ    | Y              | up/down (elevation)       | used                              | selectable; default on |
+| YZ    | X              | twist of the stick (roll) | ignored unless the target sets it | selectable; default on |
 
 Measured this way there is no gimbal-lock singularity, even for vertical thrusts.
 
@@ -566,7 +566,11 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
   - **On target** (every used plane within the margin) → **silence**.
   - Default `marginPct` 50 % (22.5°). The user lowers it in settings as they improve; the drill screen shows it as accuracy (100 − margin %).
   - **Starter presets** (editable): thrust at shomen level (0°, 0°), rising (+30°, 0°), descending (−30°, 0°), all with roll ignored.
-- **Kata mode ("follow a path"):** any recorded session can serve as the reference (stored on the device only, decision Q3). Every attempt is recorded as its own session and can in turn become the path for the next attempt (lineage, D21). Then apply **piecewise-linear time warps** ("slower here, faster here"). The warped reference supplies a target pose at each moment, and the same cue scheduler fires when the per-plane error (all three planes) exceeds the per-segment margin percentage, using the same `margin_deg` function. Design the warp model (monotonic knot list, evaluation, editing operations) and test it in `shirotaru-fusion` before building the UI.
+- **Follow a path (recorded movement comparison, including kata):** any recorded session can serve as a local reference (Q3). A reference can have multiple named presets. Each starts with five scoring options selected: azimuth, elevation, roll, rotation speed and rhythm. The preset controls scoring only; it never changes what is recorded. Each attempt is its own session and can become a reference (D21).
+- **Orientation and live cues:** the piecewise-linear time warp supplies the reference pose at each moment. The cue scheduler uses only the selected orientation planes and the applicable margin (`margin_deg`); if no plane is selected, there are no practice beeps. Warning clips are unaffected.
+- **Post-session scoring:** rotation speed compares angular-rate magnitude to the reference at the selected playback pace; it is not translational speed. Rhythm compares movement timing to reference beats. The editor suggests beats from the reference recording and lets the author add, move or remove them; reference beats follow the time warp. Show speed and rhythm results separately when selected rather than folding them into the orientation score. Design and test the warp and scoring logic in `shirotaru-fusion` before building the UI.
+- **Reference end (D44):** stop comparison scoring and practice cues at the end of the warped reference, show that the comparison is complete, and keep recording raw data until Stop or another existing recording-end condition. The recorded tail remains available in replay and charts but is outside the scoring window.
+- **Score coverage (D45):** exclude gaps and other unavailable data from scores. Show coverage alongside each enabled score: scored time over eligible comparison time for orientation and speed, and evaluable beats over eligible beats for rhythm. Intentional re-zero pauses are outside comparison time; unreliable heading remains scoreable with a warning (D39). If no data is scoreable, show "Not enough data" rather than a zero score.
 
 ## 🗄️ 6. Session Lifecycle Summary
 
@@ -577,7 +581,7 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
 ## 💾 7. Data Layer and Export
 
 - **Storage (decisions Q3, Q4):** on the device only, with one implicit user (no profiles yet). Each session is one append-only binary file of raw `shirotaru-proto` frames (cheap, lossless, can be re-fused when the algorithm improves) plus a metadata row in SQLite through `drift` (UUID, date, duration, mode, calibration quaternion, gaps, firmware version, the calibration snapshot used (floor-zero rotation, gyro offsets, per-end magnetic calibration), and the UI fields in [§15.11](#1511-data-additions-required-by-the-ui)). Size: ≈3.1 KB/s (IMU + magnetometer) → ≈11 MB per hour.
-- **Following a path:** any session can be followed. The follow-up stores `follows_id` and a frozen copy of the timing (warp model) it used; the editable next-session timing is a draft on the followed session.
+- **Following a path:** any session can be followed directly or through a named preset. Store presets under the reference session, with UUIDs, names, selected scoring options, editable beats and timing. A follow-up stores `follows_id` and snapshots the effective scoring options, beats and warp at start. Editing or deleting a preset does not change old attempts. Include the snapshot in export metadata.
 - **Kata re-zero pauses:** store pause start/end markers on the raw session timebase, separate from the frozen reference warp. Replay and warp-aligned comparison exclude these intervals from elapsed reference time. Include the pause intervals in the export metadata so paired CSV and metadata imports preserve alignment.
 - **Web (D19):** imported sessions, presets, settings and view state persist in the browser: `drift` on SQLite WASM (OPFS, falling back to IndexedDB), raw frames in OPFS. Nothing leaves the browser.
 - **CSV export schema v2** (RFC 4180, `.` decimal separator, UTF-8, no comment lines; the version is identified by the exact header row):
@@ -588,7 +592,7 @@ The analysis screen opens a stored or imported session, runs fusion in Rust **on
 
   - Times are µs since session-zero in the gateway's timebase. `end` is `red`/`blue`, the same in both topologies. SI columns are in the **calibrated body frame**, so the file replays without the device. Raw columns preserve exact values for round-trip import. The magnetometer columns are in raw counts and in µT after calibration (body frame). IMU rows (104 Hz) leave the magnetometer columns empty, and magnetometer rows (50 Hz) leave the IMU columns empty.
   - Event rows leave all sensor columns empty and set `event` to one of `session_zero`, `re_zero`, `press_start`, `press_end`, `gap_start`, `gap_end`.
-  - A second file, `…_meta.json`, holds the session UUID, name, notes, `follows_id` and timing snapshot, calibration (floor-zero rotation, gyro offsets, per-end magnetic calibration, `yaw_offset` and the stored shomen field reference), full-scale ranges, magnetometer ODR and range, firmware version and app version. It is included in the zip, and the plain-CSV export offers it as well. **Schema v1** files (no magnetometer columns, identified by their header row) still import, as gyro-only sessions. Importing the meta file keeps the session's UUID, so the session has the same URL on every device.
+  - A second file, `…_meta.json`, holds the session UUID, name, notes, `follows_id`, timing and scoring snapshots, calibration (floor-zero rotation, gyro offsets, per-end magnetic calibration, `yaw_offset` and the stored shomen field reference), full-scale ranges, magnetometer ODR and range, firmware version and app version. It is included in the zip, and the plain-CSV export offers it as well. **Schema v1** files (no magnetometer columns, identified by their header row) still import, as gyro-only sessions. Importing the meta file keeps the session's UUID, so the session has the same URL on every device.
 
 - **Filename (decision Q10):** `shirotaru_<session start, ISO 8601 basic format, local time with offset>.csv`, e.g. `shirotaru_20261201T154714+0200.csv`. The basic format avoids `:`, which is invalid in Windows and some Android file names. The zip option produces `shirotaru_20261201T154714+0200.zip` containing the CSV and the metadata file.
 
@@ -610,14 +614,15 @@ Records: [len: u16 LE][kind: u8][payload: len B][crc16: u16 LE] ... (repeated un
 
 | Table                | Key columns & constraints                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions`           | `id TEXT PK`, `owner_id TEXT NULL`, `name TEXT`, `notes TEXT`, `started_at INT`, `duration_ms INT`, `mode TEXT`, `follows_id TEXT NULL REFERENCES sessions(id) ON DELETE SET NULL`, `timing_snapshot_json TEXT NULL`, `calibration_json TEXT`, `firmware_version TEXT`, `topology TEXT`, `gap_count INT`, `interrupted INT`, `imported_at INT NULL`, `accuracy_summary REAL NULL`, `deleted_at INT NULL`. Indexes: `(deleted_at, started_at DESC)`, `follows_id`, `mode`. |
+| `sessions`           | `id TEXT PK`, `owner_id TEXT NULL`, `name TEXT`, `notes TEXT`, `started_at INT`, `duration_ms INT`, `mode TEXT`, `follows_id TEXT NULL REFERENCES sessions(id) ON DELETE SET NULL`, `timing_snapshot_json TEXT NULL`, `scoring_snapshot_json TEXT NULL`, `calibration_json TEXT`, `firmware_version TEXT`, `topology TEXT`, `gap_count INT`, `interrupted INT`, `imported_at INT NULL`, `accuracy_summary REAL NULL`, `deleted_at INT NULL`. Indexes: `(deleted_at, started_at DESC)`, `follows_id`, `mode`. |
 | `timing_drafts`      | `session_id TEXT PK REFERENCES sessions(id) ON DELETE CASCADE`, `json TEXT`, `updated_at INT`                                                                                                                                                                                                                                                                                                                                                                             |
+| `movement_presets`  | `id TEXT PK`, `reference_session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE`, `name TEXT`, `json TEXT`, `schema_v INT`, `updated_at INT` |
 | `chart_presets`      | `id TEXT PK`, `name TEXT`, `json TEXT`, `schema_v INT`, `updated_at INT`                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `drill_presets`      | `id TEXT PK`, `name TEXT`, `elevation_deg REAL`, `azimuth_deg REAL`, `roll_deg REAL NULL`, `margin_pct INT`, `is_starter INT`                                                                                                                                                                                                                                                                                                                                             |
 | `view_states`        | `entity_id TEXT PK`, `json TEXT`, `schema_v INT`, `updated_at INT`                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `stick_calibrations` | `stick_id TEXT PK`, `gyro_offset_json TEXT`, `mag_cal_json TEXT`, `quality REAL`, `updated_at INT`. Per stick (ID / bond); the session keeps the snapshot it used in `calibration_json`, so old sessions stay re-fusable with a newer calibration on request.                                                                                                                                                                                                             |
 
-- **Lineage deletion safety:** `follows_id` uses `ON DELETE SET NULL` (while keeping `timing_snapshot_json`), so deleting an ancestor session never cascades to child recordings; child detail views show "follows (deleted session)".
+- **Lineage deletion safety:** `follows_id` uses `ON DELETE SET NULL` while retaining the timing and scoring snapshots. Deleting a reference deletes its named presets, not child recordings; child detail views show "follows (deleted session)".
 - **10 s undo soft-delete:** deleting a session sets `deleted_at = now`, immediately hides it from queries, and purges the DB row and `.sbo` file after the 10 s `UndoSnackBar` expires. On app start, any rows with `deleted_at` older than 10 s are garbage-collected.
 - **Mobile & Web `FileStore` interface:** raw `.sbo` files are accessed through an abstract `FileStore` interface:
   - **Mobile (`MobileFileStore`):** `path_provider` + `dart:io` append-only file in app-private storage.
@@ -849,6 +854,11 @@ jobs:
 | D40 | Missing IMU stream | Keep recording available data, but pause live scoring and cues until both IMU streams provide fresh data. | Phase 2, §3.2 |
 | D41 | Magnetic calibration at session start | A passing floor-zero is required, but a passing magnetic calibration is not. Allow all modes; if neither magnetometer is calibrated, start gyro-only with a warning and link to calibration. Session-zero still applies. | Phase 4, §6 |
 | D42 | Kata re-zero | Pause the reference clock, scoring and cues while the reset view is open. Keep raw recording and log the pause for replay and comparison. | Phase 4, §7 |
+| D43 / C1 | Recorded movement scoring | Extend Follow a path to any movement, including kata. Multiple named presets per reference; azimuth, elevation, roll, rotation speed and rhythm selected by default. Suggest editable rhythm beats. Only orientation affects live beeps; speed and rhythm are scored separately after recording. Standalone thrust roll remains optional. | §2.4, Phase 6, §7, §15.7.3 |
+| D44 | End of reference | Stop comparison and cues at the reference end; keep recording until Stop or another existing recording-end condition. | Phase 6 |
+| D45 | Score coverage | Exclude unscorable data and intentional re-zero pauses; show coverage alongside each selected score. | Phase 6 |
+| C2 | Starter thrust presets | Keep the three editable starters: level, rising +30°, and descending −30°, facing shomen with roll off. | Phase 6 |
+| C10 | Timing editor | Keep 0.5–2× pace per segment with an optional orientation tolerance override. Changing pace also changes speed targets and beat timing. | Phase 2, Phase 6, §15.7.3 |
 | C11 | App termination | Recover valid data and offer manual resume only on the same gateway and boot within the 30 s recovery window. Never auto-resume; otherwise save as interrupted. | §7.1, §15.4 |
 | C9  | Stop confirmation | Phone Stop asks for confirmation; one stick click stops directly. Both save the session. | §15.7.1, §15.9 |
 
@@ -860,7 +870,7 @@ Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questi
 
 1. **Recording lifecycle and controls:** Decided (C3, C9, C11, D37, D38).
 2. **Calibration and degraded tracking:** Decided (C13, D39–D42).
-3. **Drills and kata:** C1 (scoring planes), C2 (starter presets), C10 (timing controls). Decide what happens at the end of a reference and how unscorable intervals affect the summary.
+3. **Drills and kata:** Decided (C1, C2, C10, D43–D45).
 4. **Session exchange and replay:** decide what a CSV without metadata must reproduce, and what should happen when a follow-up is imported without its reference.
 5. **Charts and navigation:** C12 (combined-series defaults), C7 (visible-series cap), C8 (top-level destinations).
 6. **Language and audio copy:** C5 (UI languages), C6 (clip wording).
@@ -869,13 +879,10 @@ Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questi
 
 | #   | Default | Where |
 | --- | ------- | ----- |
-| C1  | Thrust drills ignore roll unless the target sets it; kata mode uses all three planes. | §2.4, Phase 6 |
-| C2  | Starter thrust presets: shomen level (0°), rising (+30°), descending (−30°). | Phase 6 |
 | C5  | The app UI is localised in English, Finnish and Japanese, not only the clips. | §8 |
 | C6  | Clip wording in §8, especially the Finnish and Japanese texts. | §8 |
 | C7  | At most 8 visible chart series. | §15.7.5 |
 | C8  | Five navigation destinations: Live, Sessions, Charts, Stick, Settings (web: 3). | §15.2 |
-| C10 | Next-session timing: segment speed 0.5–2× and an optional per-segment accuracy. | §15.7.3 |
 | C12 | Combined tips: default mode **separate**; movement in the room frame with gravity removed; angular values in the body frame; angular-acceleration low-pass ~15 Hz. | Phase 2, §15.7.5 |
 
 ### 12.2 Prototype checklist (not for software review)
@@ -1185,7 +1192,7 @@ All components take colours only from the theme tokens, carry semantics labels, 
 
 - **Compact:** the `StatusStrip` on top, `Stick3DView` filling the middle, a large info row (elapsed time, mode, and accuracy or the worst plane error), then the mode picker and `BigActionButton` at the bottom, within thumb reach.
 - **Expanded+:** the 3D view on the left; a side panel with mode, target, `PlaneErrorBars` and the button.
-- **Modes:** _Free_ (record only), _Thrust drill_ (pick a preset; edit in `/drills`), _Follow a path_ (pick any session; it uses that session's saved next-session timing). In Follow mode the 3D view shows the **ghost** of the time-warped reference next to the live stick, plus a progress bar along the path.
+- **Modes:** _Free_ (record only), _Thrust drill_ (pick a preset; edit in `/drills`), _Follow a path_ (pick any reference session or one of its named scoring presets). In Follow mode the 3D view shows the **ghost** of the time-warped reference next to the live stick, plus a progress bar along the path.
 - **States:** not connected (a connect card with one action), connecting, handshake failed (update firmware), connected-idle, recording, degraded (banner), stick sleeping. Banners: link stalled, low battery, **magnetic disturbance, heading hold paused** (non-blocking, clears itself), drift suspected (only when the magnetometer cannot hold the heading). The `StatusStrip` shows the heading source, and `PlaneErrorBars` mark the yaw uncertainty `σ_yaw` as a tick on the XY bar.
 - **Stop from the UI** asks for confirmation in a bottom sheet with "Stop and save" as the default; a click on the stick button stops directly. A stopped recording is always saved, never discarded silently.
 - **Screen wake lock** (`wakelock_plus`) is held while Live is visible and released when leaving it (decision D22). It is a setting, default on.
@@ -1206,6 +1213,7 @@ The header shows an editable name, date, duration, mode, accuracy, flags and "fo
 - **Replay:** `Stick3DView` + `TimeScrubber`. Camera presets: _front_ (from shomen), _user_ (from behind the user), _side_, _top_, free orbit. The trail is labelled "approximate tip path" (§2.3). For a follow-up session, the ghost shows the path it followed.
 - **Chart:** `ChartPanel` with this session pre-selected ([§15.7.5](#1575-charts-charts)).
 - **Next-session timing (`/timing`):** the warp editor for **the next session that follows this one**. The reference timeline is split into segments; each segment has a **speed** (0.5–2×, "slower here, faster here") and an optional **accuracy** override. Knots can be dragged on the timeline, or the same values edited in the segment table. Preview plays the warped ghost. Edits are a draft saved automatically; a follow-up session **stores a frozen copy** of the timing it used. "Reset to 1×" returns the timing to the recording's original pace.
+- **Movement scoring presets:** from the reference session, save named presets with checkboxes for the five scoring aspects, a timing warp and suggested beats that can be edited. Select one to launch Follow a path, or follow directly with defaults and the session's timing draft. A follow-up shows the per-aspect results and keeps the settings it used.
 - **Lineage:** the chain/tree from the root recording through all attempts. Any attempt can itself become the path for the next one, so the lineage can branch. Each node shows its date and accuracy, and **Compare** overlays any of them in Charts.
 
 #### 15.7.4 Stick (`/stick`) and zero reset
@@ -1341,7 +1349,8 @@ These extend [§7](#-7-data-layer-and-export):
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session.id` (UUID v4)                                                              | URL identity; also written to `…_meta.json`, so a re-imported session keeps its ID and URL. Import with an existing ID opens the existing session instead of duplicating it |
 | `session.name`, `session.notes`                                                     | Shown and searched in the list                                                                                                                                              |
-| `session.follows_id`, `session.timing_snapshot`                                     | Lineage (chain/tree) and the frozen timing the attempt followed                                                                                                             |
+| `session.follows_id`, `session.timing_snapshot`, `session.scoring_snapshot`          | Lineage and the frozen warp, scoring options and beats the attempt followed |
+| `movement_presets(id, reference_session_id, name, json, schema_v)`                 | Named local preset with selected aspects, reference beats and timing |
 | `session.interrupted`, `session.imported_at`                                        | Flags in the list                                                                                                                                                           |
 | `stick_calibrations(stick_id, gyro_offset_json, mag_cal_json, quality, updated_at)` | Per-stick gyro offsets and per-end magnetic calibration; the session keeps the snapshot it used (`calibration_json`)                                                        |
 | `session.owner_id` (nullable, always null now)                                      | Reserved for profiles/cloud; no UI                                                                                                                                          |
