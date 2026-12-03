@@ -862,6 +862,9 @@ jobs:
 | D45 | Score coverage | Exclude unscorable data and intentional re-zero pauses; show coverage alongside each selected score. | Phase 6 |
 | D46 | Session exchange format | Default to ZIP with CSV and metadata. Plain CSV without metadata supports charts and labelled approximate 3D replay under a new UUID. | §7, Phase 5 |
 | D47 | Missing reference on import | Import the follow-up with its original reference UUID and saved scores and coverage. Relink automatically when that UUID is present; until then only reference-dependent features are unavailable. | §7, §15.7.3 |
+| C7 | Chart series limit | At most 8 visible traces total, counting each plotted overlay trace separately. Keep the 2 Y-axis and 4-session limits. | §15.7.5 |
+| C8 | Top-level navigation | Live, Sessions, Charts, Stick and Settings on mobile; Sessions, Charts and Settings on web. | §15.2 |
+| C12 | Combined chart defaults | New charts default to Combined; Separate and Both remain available. Movement defaults to gravity-free acceleration in the room frame, angular values to the body frame, and the angular-acceleration low-pass to ~15 Hz. | Phase 2, §15.7.5 |
 | C2 | Starter thrust presets | Keep the three editable starters: level, rising +30°, and descending −30°, facing shomen with roll off. | Phase 6 |
 | C10 | Timing editor | Keep 0.5–2× pace per segment with an optional orientation tolerance override. Changing pace also changes speed targets and beat timing. | Phase 2, Phase 6, §15.7.3 |
 | C11 | App termination | Recover valid data and offer manual resume only on the same gateway and boot within the 30 s recovery window. Never auto-resume; otherwise save as interrupted. | §7.1, §15.4 |
@@ -877,7 +880,7 @@ Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questi
 2. **Calibration and degraded tracking:** Decided (C13, D39–D42).
 3. **Drills and kata:** Decided (C1, C2, C10, D43–D45).
 4. **Session exchange and replay:** Decided (D46, D47).
-5. **Charts and navigation:** C12 (combined-series defaults), C7 (visible-series cap), C8 (top-level destinations).
+5. **Charts and navigation:** Decided (C7, C8, C12).
 6. **Language and audio copy:** C5 (UI languages), C6 (clip wording).
 
 **Defaults awaiting confirmation:**
@@ -886,9 +889,6 @@ Q1–Q10 are already answered in [§11](#-11-decisions-log). The software questi
 | --- | ------- | ----- |
 | C5  | The app UI is localised in English, Finnish and Japanese, not only the clips. | §8 |
 | C6  | Clip wording in §8, especially the Finnish and Japanese texts. | §8 |
-| C7  | At most 8 visible chart series. | §15.7.5 |
-| C8  | Five navigation destinations: Live, Sessions, Charts, Stick, Settings (web: 3). | §15.2 |
-| C12 | Combined tips: default mode **separate**; movement in the room frame with gravity removed; angular values in the body frame; angular-acceleration low-pass ~15 Hz. | Phase 2, §15.7.5 |
 
 ### 12.2 Prototype checklist (not for software review)
 
@@ -1239,8 +1239,8 @@ One chart per view (stacked charts are not in scope, decision D20), linked to th
 - **Styling rules:**
   - One session: **colour = end** (red/blue), **line style = axis** (solid X, dashed Y, dotted Z, thick magnitude). **Combined** series use `onSurface` with no end marker.
   - Overlay: **colour = session**, using four overlay tints (below), and **end = marker** (● red end, ○ blue end, no marker for combined). Line style is still the axis. The legend always spells out session, end (or "combined") and axis in text.
-- **Limits** (explained in the picker when hit): at most **8 visible series**; at most **2 Y-axes** (two different units), and a series with a third unit is rejected with a message; at most 4 overlaid sessions. Raw counts and SI values of the same quantity count as different units.
-- **Tips: separate / combined / both (decision D24).** A workspace setting (`tips=` in the URL, stored in presets, default in Settings › Charts) that merges the two tips into one stick-level movement:
+- **Limits** (explained in the picker when hit): at most **8 visible traces total**, counting each plotted overlay trace separately; at most **2 Y-axes** (two different units), and a series with a third unit is rejected with a message; at most 4 overlaid sessions. Raw counts and SI values of the same quantity count as different units.
+- **Tips: separate / combined / both (D24, C12).** New workspaces default to **Combined** unless Settings › Charts overrides it. The workspace mode can also be saved in presets and specified via `tips=` in the URL:
   - **Separate:** red and blue series as picked.
   - **Combined:** the end dimension in the `SeriesPicker` collapses to "stick"; each picked tip series is replaced by its combined equivalent (`red.accel_si.x` → `stick.accel_si.x`), and the series count drops accordingly. Raw counts have no combined form; they are hidden with a note ("raw counts are per sensor").
   - **Both:** combined plus the tips, for comparison (counts against the 8-series limit).
@@ -1285,7 +1285,7 @@ Grouped sections, each with its own URL, and a **search field** that matches set
 | Audio    | Clip volume, **test each clip and the beep**                                                                                                                                                                     |
 | Display  | Theme (system/light/dark), keep screen awake in Live, reduce motion (system/on/off), 3D detail level                                                                                                             |
 | Units    | Angles (° / rad), acceleration (m/s² / g), angular rate (°/s / rad/s), magnetic field (µT / gauss)                                                                                                               |
-| Charts   | Default tips mode (separate / combined / both), default frame for combined values (body / room)                                                                                                                  |
+| Charts   | Default tips mode (Combined by default; Separate / Both also available), default frame for combined values (body / room) |
 | Language | App and clip language (system / en / fi / ja)                                                                                                                                                                    |
 | Data     | Default export format (ZIP by default / CSV), storage usage, persistent storage (web), reset settings, clear UI state, delete all data |
 
