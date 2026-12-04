@@ -6,7 +6,7 @@ The recurring protagonist, Aino, is a thirty-something adult with short, tousled
 
 Mika, the middle-aged bus driver, has a neat moustache and an unshakeably deadpan expression.
 
-Leena, the older dojo instructor, has a silver braid, kind eyes, and the knowing half-smile of someone who has seen every possible equipment mishap. 
+Leena, the older dojo instructor, has a silver braid, kind eyes, and the knowing half-smile of someone who has seen every possible equipment mishap.
 
 The recurring cow is brown and white, with a white patch shaped like a slightly lopsided heart and a faraway look of great purpose.
 
