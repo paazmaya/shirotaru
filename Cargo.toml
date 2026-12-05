@@ -1,0 +1,21 @@
+# Host workspace for the crates shared between the firmware and the app (plan.md Phase 0).
+# The firmware itself is a separate workspace in firmware/ with its own Cargo.lock.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["firmware"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/paazmaya/shirotaru"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,0 +1,87 @@
+[package]
+name = "shirotaru-firmware"
+description = "ESP32-C3 firmware for the Shirotaru bo stick sensor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/paazmaya/shirotaru"
+publish = false
+
+# Separate workspace: own Cargo.lock and target-specific .cargo/config.toml.
+[workspace]
+resolver = "3"
+
+[lib]
+name = "shirotaru_firmware"
+path = "src/lib.rs"
+
+[[bin]]
+name = "shirotaru-firmware"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = []
+# Select exactly one topology (plan.md §1.2).
+topology-single = ["gateway"]
+topology-paired-master = ["gateway", "espnow", "esp-radio/coex"]
+topology-paired-follower = ["espnow"]
+# Internal building blocks; do not enable directly.
+gateway = ["dep:bt-hci", "dep:esp-storage", "dep:trouble-host", "dep:embedded-storage", "esp-radio/ble"]
+espnow = ["esp-radio/esp-now"]
+
+# Portable library: compiled for the chip and for the host unit tests.
+[dependencies]
+embassy-sync = "=0.8.0"
+embedded-hal = "=1.0.0"
+embedded-hal-async = "=1.0.0"
+heapless = "=0.9.4"
+shirotaru-fw-logic = { path = "../crates/shirotaru-fw-logic" }
+shirotaru-proto = { path = "../crates/shirotaru-proto" }
+
+[dev-dependencies]
+critical-section = { version = "=1.2.0", features = ["std"] }
+embassy-futures = "=0.1.2"
+
+# Hardware-only dependencies. The esp-rs crates move as one set (plan.md §14).
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+bt-hci = { version = "=0.9.0", optional = true }
+critical-section = "=1.2.0"
+defmt = "=1.2.0"
+embassy-executor = { version = "=0.10.0", features = ["defmt"] }
+embassy-futures = "=0.1.2"
+embassy-time = { version = "=0.5.1", features = ["defmt"] }
+embedded-storage = { version = "=0.3.2", optional = true }
+esp-alloc = { version = "=0.11.0", features = ["esp32c3"] }
+esp-backtrace = { version = "=0.20.0", features = ["esp32c3", "panic-handler", "defmt"] }
+esp-bootloader-esp-idf = { version = "=0.6.0", features = ["esp32c3", "defmt"] }
+esp-hal = { version = "=1.2.3", features = ["esp32c3", "unstable", "defmt"] }
+esp-println = { version = "=0.18.0", default-features = false, features = ["esp32c3", "jtag-serial", "defmt-espflash", "critical-section"] }
+esp-radio = { version = "=1.0.0-beta.1", features = ["esp32c3", "unstable", "defmt"] }
+esp-rtos = { version = "=0.4.0", features = ["esp32c3", "embassy", "esp-radio", "esp-alloc", "defmt"] }
+esp-storage = { version = "=0.10.0", features = ["esp32c3", "defmt", "embedded-storage"], optional = true }
+static_cell = "=2.1.1"
+# "central" is unused, but 0.7.0 does not compile "security" + "derive" without it.
+trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "peripheral", "gatt", "security", "derive", "defmt", "default-packet-pool"], optional = true }
+
+# The radio drivers and the HAL are timing sensitive even in debug builds.
+[profile.dev.package.esp-hal]
+opt-level = 3
+
+[profile.dev.package.esp-radio]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+debug = 2
+lto = "fat"
+opt-level = "s"
+overflow-checks = false
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

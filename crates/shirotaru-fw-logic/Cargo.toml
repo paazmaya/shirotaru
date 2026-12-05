@@ -1,0 +1,20 @@
+[package]
+name = "shirotaru-fw-logic"
+description = "Shirotaru firmware logic that does not touch hardware: buffering, ACKs, timing, debounce, power policy (no_std, host-testable)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+shirotaru-proto = { path = "../shirotaru-proto" }
+crc = "=3.4.0"
+embedded-storage = "=0.3.2"
+heapless = "=0.9.4"
+postcard = { version = "=1.2.0", default-features = false, features = ["heapless-v0_9"] }
+serde = { version = "=1.0.229", default-features = false, features = ["derive"] }
+
+[lints]
+workspace = true

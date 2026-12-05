@@ -1,0 +1,12 @@
+[build]
+target = "riscv32imc-unknown-none-elf"
+
+[target.riscv32imc-unknown-none-elf]
+runner = "espflash flash --monitor --chip esp32c3 --log-format defmt --partition-table partitions.csv"
+rustflags = ["-C", "force-frame-pointers"]
+
+[env]
+DEFMT_LOG = "info"
+# Paired topologies require a stick ID; override on the command line or here.
+# SHIROTARU_STICK_ID = "7"
+# SHIROTARU_ESPNOW_CHANNEL = "1"
