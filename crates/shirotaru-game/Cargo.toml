@@ -1,0 +1,29 @@
+[package]
+name = "shirotaru-game"
+description = "Shirotaru game rules shared by the app and the build: elevation selector, pace rule, round-pack format and the shirotaru-pack compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "shirotaru-pack"
+path = "src/bin/shirotaru-pack.rs"
+
+[dependencies]
+shirotaru-fusion = { path = "../shirotaru-fusion" }
+shirotaru-proto = { path = "../shirotaru-proto" }
+clap = { version = "=4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+postcard = { version = "=1.2.0", default-features = false, features = ["use-std"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+sha2 = "=0.11.3"
+thiserror = "=2.0.21"
+
+[dev-dependencies]
+proptest = "=1.12.0"
+
+[lints]
+workspace = true
