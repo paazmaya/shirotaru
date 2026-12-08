@@ -1,6 +1,6 @@
 {
-  "name": "shirotaru_app",
-  "short_name": "shirotaru_app",
+  "name": "Shirotaru",
+  "short_name": "Shirotaru",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0175C2",

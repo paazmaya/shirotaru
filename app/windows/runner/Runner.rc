@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "fi.paazmaya" "\0"
-            VALUE "FileDescription", "shirotaru_app" "\0"
+            VALUE "FileDescription", "Shirotaru" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "shirotaru_app" "\0"
+            VALUE "InternalName", "shirotaru" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 fi.paazmaya. All rights reserved." "\0"
-            VALUE "OriginalFilename", "shirotaru_app.exe" "\0"
-            VALUE "ProductName", "shirotaru_app" "\0"
+            VALUE "OriginalFilename", "shirotaru.exe" "\0"
+            VALUE "ProductName", "Shirotaru" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
