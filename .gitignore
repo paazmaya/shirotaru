@@ -24,3 +24,9 @@ rustc-ice-*.txt
 .idea/
 .vscode/
 plans/
+
+# Flutter / Dart
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+app/lib/core/l10n/untranslated.json

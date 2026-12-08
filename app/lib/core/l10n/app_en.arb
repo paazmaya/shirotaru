@@ -1,0 +1,484 @@
+{
+  "@@locale": "en",
+  "appTitle": "Shirotaru",
+  "navLive": "Live",
+  "navSessions": "Sessions",
+  "navCharts": "Charts",
+  "navStick": "Stick",
+  "navSettings": "Settings",
+  "endRedName": "Red end",
+  "endBlueName": "Blue end",
+  "endRedLetter": "R",
+  "endBlueLetter": "B",
+  "statusConnected": "Stick connected",
+  "actionStop": "Stop",
+  "statusNotConnected": "Stick not connected",
+  "actionCopyLink": "Copy link",
+  "linkCopied": "Link copied",
+  "actionDelete": "Delete",
+  "actionExport": "Export",
+  "actionImport": "Import",
+  "actionCancel": "Cancel",
+  "actionUndo": "Undo",
+  "actionBack": "Back",
+  "actionNext": "Next",
+  "actionSkip": "Skip",
+  "actionDone": "Done",
+  "actionClear": "Clear",
+  "actionRetry": "Try again",
+  "actionConfirmDelete": "Delete everything",
+  "loading": "Loading…",
+  "errorGenericTitle": "Something went wrong",
+  "errorGenericMessage": "Try again. If it keeps happening, copy the diagnostics from the Stick panel.",
+  "notFoundTitle": "Page not found",
+  "notFoundMessage": "This address does not lead anywhere in Shirotaru.",
+  "notFoundAction": "Go to the start",
+  "notOnDeviceTitle": "Not on this device",
+  "notOnDeviceMessage": "This session is not stored here. Import its file to open it.",
+  "notOnWebTitle": "Not available in the browser",
+  "notOnWebMessage": "Live practice and the stick panel need the phone app. The browser version views and compares recorded sessions.",
+  "comingNextTitle": "Coming next",
+  "comingNextMessage": "This view is not built yet, but its address already works and is remembered.",
+  "liveTitle": "Live",
+  "drillsTitle": "Drill presets",
+  "chartsTitle": "Charts",
+  "stickTitle": "Stick",
+  "zeroTitle": "Zero reset",
+  "floorZeroTitle": "Floor-zero calibration",
+  "magCalTitle": "Magnetic calibration",
+  "diagnosticsTitle": "Diagnostics",
+  "importTitle": "Import sessions",
+  "sessionsTitle": "Sessions",
+  "sessionsEmptyMobileTitle": "Record your first session",
+  "sessionsEmptyMobileMessage": "Connect the stick and record. Sessions are stored only on this device.",
+  "sessionsEmptyMobileAction": "Go to Live",
+  "sessionsEmptyWebTitle": "Import a CSV or ZIP",
+  "sessionsEmptyWebMessage": "Imported sessions stay in this browser and never leave it.",
+  "sessionsEmptyFilteredTitle": "No session matches",
+  "sessionsEmptyFilteredMessage": "Change or clear the filters.",
+  "sessionsClearFilters": "Clear filters",
+  "sessionsSelected": "{count} selected",
+  "@sessionsSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "actionCompare": "Compare in charts",
+  "filterSearchHint": "Search name or notes",
+  "filterHasGaps": "Has gaps",
+  "sortNewest": "Newest first",
+  "sortOldest": "Oldest first",
+  "sortLongest": "Longest first",
+  "groupDay": "By day",
+  "groupWeek": "By week",
+  "groupNone": "No grouping",
+  "modeFree": "Free",
+  "modeDrill": "Thrust drill",
+  "modeFollow": "Follow a path",
+  "weekOf": "Week of {date}",
+  "@weekOf": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionUnnamed": "Untitled session",
+  "sessionFlagGaps": "Gaps",
+  "sessionFlagInterrupted": "Interrupted",
+  "sessionFlagImported": "Imported",
+  "sessionDeleted": "Session deleted",
+  "tabOverview": "Overview",
+  "tabReplay": "Replay",
+  "tabChart": "Chart",
+  "tabTiming": "Timing",
+  "tabLineage": "Lineage",
+  "detailName": "Name",
+  "detailNotes": "Notes",
+  "detailDate": "Date",
+  "detailDuration": "Duration",
+  "detailMode": "Mode",
+  "detailAccuracy": "Accuracy",
+  "detailNoScore": "No score yet",
+  "detailFirmware": "Firmware",
+  "detailReferenceMissing": "Reference not on this device",
+  "detailApproximate": "Imported without metadata: replay is approximate.",
+  "settingsTitle": "Settings",
+  "settingsSearchHint": "Search settings",
+  "settingsNoMatch": "No setting matches",
+  "sectionTraining": "Training",
+  "sectionStick": "Stick",
+  "sectionAudio": "Audio",
+  "sectionDisplay": "Display",
+  "sectionUnits": "Units",
+  "sectionCharts": "Charts",
+  "sectionLanguage": "Language",
+  "sectionData": "Data",
+  "settingMargin": "Default accuracy",
+  "settingMarginHelp": "Lower the error margin as you improve.",
+  "accuracyValue": "{percent} % (±{degrees}°)",
+  "@accuracyValue": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "degrees": {
+        "type": "String"
+      }
+    }
+  },
+  "settingCueVolume": "Cue volume",
+  "settingCuePitch": "Cue pitch",
+  "settingMinCue": "Shortest cue interval",
+  "settingAutoReconnect": "Reconnect automatically",
+  "settingAutoReconnectHelp": "Reconnects to the remembered stick. It never resumes a recording by itself.",
+  "settingBattery": "Battery warning level",
+  "settingMagAssist": "Magnetometer assist",
+  "settingMagSensitivity": "Magnetic disturbance sensitivity",
+  "settingAutoZero": "Auto session-zero",
+  "settingAutoZeroHelp": "Zero after about 2 seconds of stillness instead of waiting for a click.",
+  "settingLongPress": "Long-press threshold",
+  "settingClipVolume": "Warning clip volume",
+  "settingTheme": "Theme",
+  "settingKeepAwake": "Keep screen on in Live",
+  "settingReduceMotion": "Reduce motion",
+  "setting3dDetail": "3D detail",
+  "settingAngles": "Angles",
+  "settingAccel": "Acceleration",
+  "settingRate": "Angular rate",
+  "settingField": "Magnetic field",
+  "settingTipsMode": "Default tips mode",
+  "settingFrame": "Default frame for combined values",
+  "settingLanguage": "App and clip language",
+  "settingExportFormat": "Default export format",
+  "settingResetSettings": "Reset settings to defaults",
+  "settingClearUiState": "Clear remembered screens and filters",
+  "settingDeleteAll": "Delete all data",
+  "settingDeleteAllHelp": "Removes every session and preset from this device. This cannot be undone.",
+  "settingDeleteAllConfirm": "Delete all sessions and presets?",
+  "settingsResetDone": "Settings reset",
+  "settingsClearedDone": "Remembered screens cleared",
+  "storageUsage": "Storage used",
+  "storageSessions": "{count} sessions",
+  "@storageSessions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choiceSystem": "System",
+  "choiceOn": "On",
+  "choiceOff": "Off",
+  "choiceAuto": "Auto",
+  "choiceLight": "Light",
+  "choiceDark": "Dark",
+  "choiceLow": "Low",
+  "choiceMedium": "Medium",
+  "choiceHigh": "High",
+  "choiceCombined": "Combined",
+  "choiceSeparate": "Separate",
+  "choiceBoth": "Both",
+  "choiceRoom": "Room",
+  "choiceBody": "Body",
+  "choiceZip": "ZIP with metadata",
+  "choiceCsv": "Plain CSV",
+  "choiceEnglish": "English",
+  "choiceFinnish": "Suomi",
+  "choiceJapanese": "日本語",
+  "unitDegrees": "° (degrees)",
+  "unitRadians": "rad",
+  "unitMps2": "m/s²",
+  "unitG": "g",
+  "unitDps": "°/s",
+  "unitRadps": "rad/s",
+  "unitMicrotesla": "µT",
+  "unitGauss": "gauss",
+  "valuePercent": "{value} %",
+  "@valuePercent": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "valueMs": "{value} ms",
+  "@valueMs": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "valueHz": "{value} Hz",
+  "@valueHz": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "aboutTitle": "About",
+  "aboutAppVersion": "App version",
+  "aboutCoreVersion": "Rust core",
+  "aboutProtocol": "Wire protocol",
+  "aboutCoreUnavailable": "Not loaded",
+  "aboutStorageDevice": "Your sessions are stored only on this device.",
+  "aboutStorageBrowser": "Your sessions are stored only in this browser.",
+  "aboutLicenses": "Licences",
+  "aboutSource": "Source code",
+  "helpTitle": "Help and glossary",
+  "helpShomen": "Shomen",
+  "helpShomenBody": "The front wall of the dojo. It defines the room's forward direction.",
+  "helpFloorZero": "Floor-zero",
+  "helpFloorZeroBody": "A one-time calibration with the stick lying on the floor, red tip towards shomen, button up.",
+  "helpSessionZero": "Session-zero",
+  "helpSessionZeroBody": "A short zero at the start of every session. It sets the heading to 0 at your practice spot.",
+  "helpHeadingHold": "Heading hold",
+  "helpHeadingHoldBody": "The magnetometers gently correct yaw so it does not drift. They never change tilt.",
+  "helpMagCal": "Magnetic calibration",
+  "helpMagCalBody": "Waving the stick through every orientation lets the app remove the stick's own magnetic bias.",
+  "helpRedBlue": "Red and blue end",
+  "helpRedBlueBody": "In the floor-zero pose red points at shomen and blue points at you.",
+  "helpAccuracy": "Accuracy",
+  "helpAccuracyBody": "Accuracy is 100 % minus the error margin. A margin of 20 % of 45° (9°) is shown as accuracy 80 %.",
+  "welcomeTitle": "Welcome",
+  "stepOf": "Step {current} of {total}",
+  "@stepOf": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "welcomeWhatTitle": "Train with a sensor stick",
+  "welcomeWhatBody": "Shirotaru measures how you move a bo, replays it in 3D and coaches your thrust angles with sound, so you do not have to look at the phone.",
+  "welcomePermTitle": "Why the app asks for permissions",
+  "welcomePermBody": "Bluetooth finds and talks to the stick. Notifications let the stick call you back to the app when someone else is holding the phone. You will see each system prompt after this explanation.",
+  "welcomeConnectTitle": "Connect the stick",
+  "welcomeConnectBody": "Switch the stick on by pressing its button, then connect it from the Stick tab.",
+  "welcomeFloorTitle": "Floor-zero",
+  "welcomeFloorBody": "Stand facing shomen. Lay the stick flat on the floor in front of you, button face up, red tip towards shomen, and hold still.",
+  "welcomeDoneTitle": "You are ready",
+  "welcomeDoneBody": "Your sessions stay on this device. You can repeat any step later from the Stick tab.",
+  "welcomeWebTitle": "Browser viewer",
+  "welcomeWebBody": "This version views and compares recorded sessions. Import a CSV or ZIP exported from the phone app; it stays in this browser.",
+  "recordingBarLabel": "Recording {time}",
+  "@recordingBarLabel": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "importIntro": "Choose a ZIP, or a CSV together with its metadata file (…_meta.json). Everything stays on this device.",
+  "importChoose": "Choose files",
+  "importDrop": "Drop files here",
+  "importWorking": "Reading the files…",
+  "importAdded": "Imported",
+  "importAlready": "Already on this device",
+  "importFailed": "Could not import",
+  "importFailedLine": "Line {line}: {message}",
+  "@importFailedLine": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "importApproximate": "No metadata: the replay is approximate.",
+  "importV1": "Old format without magnetometer data: gyro only.",
+  "importOpen": "Open",
+  "importMore": "Import more",
+  "importMetaAlone": "A metadata file needs its CSV file next to it.",
+  "exportDone": "Export saved",
+  "exportFailed": "Could not export this session",
+  "exportZip": "ZIP with metadata",
+  "exportCsv": "Plain CSV",
+  "exportCsvMetaNote": "The metadata file is saved next to the CSV.",
+  "replayPlay": "Play",
+  "replayPause": "Pause",
+  "replayTime": "{current} of {total}",
+  "@replayTime": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "replayCamera": "Camera",
+  "replayCameraFront": "Front",
+  "replayCameraUser": "Behind",
+  "replayCameraSide": "Side",
+  "replayCameraTop": "Top",
+  "replayCameraFree": "Free",
+  "replayApproxTrail": "Approximate tip path",
+  "replayPoseLabel": "Stick pose: elevation {elevation}, azimuth {azimuth}, roll {roll}",
+  "@replayPoseLabel": {
+    "placeholders": {
+      "elevation": {
+        "type": "String"
+      },
+      "azimuth": {
+        "type": "String"
+      },
+      "roll": {
+        "type": "String"
+      }
+    }
+  },
+  "replayNoPose": "No pose at this moment (a gap in the data).",
+  "replayNoData": "This session has no usable motion data.",
+  "replayElevation": "Elevation",
+  "replayAzimuth": "Azimuth",
+  "replayRoll": "Roll",
+  "replayErrXY": "Left–right error",
+  "replayErrXZ": "Up–down error",
+  "replayErrYZ": "Twist error",
+  "replayHeading": "Heading",
+  "replayHeadingMag": "Held by the magnetic field",
+  "replayHeadingGyro": "Gyro only",
+  "chartsEmptyTitle": "Pick sessions to chart",
+  "chartsEmptyMessage": "Select one to four sessions in the list and choose Compare, or open a session and its Chart tab.",
+  "chartsSessions": "Sessions",
+  "chartsAddSession": "Add a session",
+  "chartsRemoveSession": "Remove {name}",
+  "@chartsRemoveSession": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsSeries": "Series",
+  "chartsPickerTitle": "Choose series",
+  "chartsEnd": "End",
+  "chartsQuantity": "Quantity",
+  "chartsAxis": "Axis",
+  "endStick": "Stick (combined)",
+  "combinedName": "combined",
+  "qAccelRaw": "Accelerometer (counts)",
+  "qGyroRaw": "Gyroscope (counts)",
+  "qMagRaw": "Magnetometer (counts)",
+  "qAccelSi": "Acceleration",
+  "qGyroSi": "Angular rate",
+  "qMagSi": "Magnetic field",
+  "qLinAccel": "Movement (gravity removed)",
+  "qAngAccel": "Angular acceleration",
+  "qTipSpeed": "Tip speed",
+  "qTipDisagreement": "Tip gyro disagreement",
+  "qMagDisagreement": "Magnetometer disagreement",
+  "qMagDip": "Field dip angle",
+  "qMagTrust": "Magnetic trust",
+  "qYawSigma": "Yaw uncertainty",
+  "qOrientation": "Orientation",
+  "qPlaneErr": "Plane error",
+  "qAccuracy": "Accuracy",
+  "axisX": "X",
+  "axisY": "Y",
+  "axisZ": "Z",
+  "axisMag": "magnitude",
+  "axisRoll": "roll",
+  "axisPitch": "pitch",
+  "axisYaw": "yaw",
+  "axisXY": "left–right (XY)",
+  "axisXZ": "up–down (XZ)",
+  "axisYZ": "twist (YZ)",
+  "tipsLabel": "Tips",
+  "tipsSeparate": "Separate",
+  "tipsCombined": "Combined",
+  "tipsBoth": "Both",
+  "frameLabel": "Frame",
+  "frameRoom": "Room",
+  "frameBody": "Stick",
+  "chartsXAxis": "X axis",
+  "chartsXTime": "Time (s)",
+  "chartsLimitTraces": "At most 8 traces can be shown at once.",
+  "chartsLimitUnits": "A chart can show two different units at most.",
+  "chartsLimitSessions": "At most 4 sessions can be overlaid.",
+  "chartsRawHidden": "Raw counts are per sensor, so Combined mode hides them.",
+  "chartsDataTable": "Data table",
+  "chartsTableSeries": "Series",
+  "chartsTableNow": "At cursor",
+  "chartsTableMin": "Lowest",
+  "chartsTableMax": "Highest",
+  "chartsTableMean": "Mean",
+  "chartsSummary": "{count} series. {details}",
+  "@chartsSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "details": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsSummaryItem": "{name}: lowest {min}, highest {max}, mean {mean}.",
+  "@chartsSummaryItem": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      },
+      "mean": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsTraceName": "{session} · {series}",
+  "@chartsTraceName": {
+    "placeholders": {
+      "session": {
+        "type": "String"
+      },
+      "series": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsNoData": "No data in this range.",
+  "chartsResetZoom": "Show everything",
+  "chartsOffset": "Time offset {name}",
+  "@chartsOffset": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsSavePreset": "Save as preset",
+  "chartsPresets": "Presets",
+  "chartsPresetName": "Preset name",
+  "chartsPresetSaved": "Preset saved",
+  "chartsPresetNotFound": "This preset is not on this device.",
+  "chartsLegendGap": "Hatched: a gap in the data",
+  "chartsLegendClipped": "Dotted: sensor at full scale",
+  "chartsError": "These series could not be read.",
+  "chartsRangeLabel": "Visible range",
+  "chartsCursorAt": "Cursor at {time}",
+  "@chartsCursorAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chartsOptions": "Options"
+}

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "figcraft-shirotaru": {
+      "command": "C:\\Program Files\\ArtCraft\\FigCraft\\figcraft-cli.exe",
+      "args": [
+        "mcp",
+        "--automation-read-root",
+        "I:\\github-paazmaya\\mine\\shirotaru",
+        "--automation-write-root",
+        "I:\\github-paazmaya\\mine\\shirotaru"
+      ]
+    }
+  }
+}

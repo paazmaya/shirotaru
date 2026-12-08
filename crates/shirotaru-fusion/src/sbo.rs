@@ -175,6 +175,11 @@ impl<W: Write> SboWriter<W> {
         self.records
     }
 
+    /// The underlying writer, for example to drain an in-memory buffer.
+    pub fn get_mut(&mut self) -> &mut W {
+        &mut self.out
+    }
+
     /// Gives the writer back.
     pub fn into_inner(self) -> W {
         self.out

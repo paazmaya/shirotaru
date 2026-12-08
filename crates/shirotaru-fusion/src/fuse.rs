@@ -212,8 +212,8 @@ fn angular_acceleration(samples: &[FusedSample], cfg: &FuseConfig) -> Vec<Vec3> 
     out
 }
 
-struct Run<'a> {
-    cfg: &'a FuseConfig,
+struct Run {
+    cfg: FuseConfig,
     filter: Mahony,
     drift: DriftDetector,
     still: StillDetector,
@@ -234,7 +234,49 @@ struct Run<'a> {
     samples: Vec<FusedSample>,
 }
 
-impl Run<'_> {
+impl Run {
+    /// A run with the filter seeded from the stored field reference, if any.
+    fn new(cfg: &FuseConfig, cal: &Calibration) -> Run {
+        let mut filter = Mahony::new(cfg.filter);
+        let mut reference = None;
+        let mut auto_zero_done = false;
+        if let Some(field) = cal.field_ref_ut {
+            let field = Vec3::from(field);
+            filter.set_field_ref(Some(field));
+            reference = Some(MagReference {
+                magnitude_ut: field.norm(),
+                inclination_rad: angle_between(&field, &Vec3::z()),
+                field_room: field,
+            });
+            auto_zero_done = true;
+        }
+        let mut bias = [GyroBias::default(), GyroBias::default()];
+        for b in &mut bias {
+            b.seed(Vec3::zeros());
+        }
+        Run {
+            cfg: *cfg,
+            filter,
+            drift: DriftDetector::new(cfg.drift),
+            still: StillDetector::new(cfg.still),
+            bias,
+            reference,
+            initialised: false,
+            last_t: None,
+            mags: Vec::new(),
+            mag_next: 0,
+            last_mag: None,
+            zero_times: Vec::new(),
+            zero_next: 0,
+            auto_zero_done,
+            events: Vec::new(),
+            zeros: Vec::new(),
+            degraded: Vec::new(),
+            degraded_since: None,
+            samples: Vec::new(),
+        }
+    }
+
     fn latest_mag_before(&self, t: f64) -> Option<&MagCombined> {
         let upto = self.mags.partition_point(|m| m.t <= t);
         upto.checked_sub(1)
@@ -420,44 +462,10 @@ pub fn fuse_session(data: &SessionData, cal: &Calibration, cfg: &FuseConfig) -> 
         .collect();
     zero_times.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let mut filter = Mahony::new(cfg.filter);
-    let mut reference = None;
-    let mut auto_zero_done = false;
-    if let Some(field) = cal.field_ref_ut {
-        let field = Vec3::from(field);
-        filter.set_field_ref(Some(field));
-        reference = Some(MagReference {
-            magnitude_ut: field.norm(),
-            inclination_rad: angle_between(&field, &Vec3::z()),
-            field_room: field,
-        });
-        auto_zero_done = true;
-    }
-    let mut bias = [GyroBias::default(), GyroBias::default()];
-    for b in &mut bias {
-        b.seed(Vec3::zeros());
-    }
-    let mut run = Run {
-        cfg,
-        filter,
-        drift: DriftDetector::new(cfg.drift),
-        still: StillDetector::new(cfg.still),
-        bias,
-        reference,
-        initialised: false,
-        last_t: None,
-        mags,
-        mag_next: 0,
-        last_mag: None,
-        zero_times,
-        zero_next: 0,
-        auto_zero_done,
-        events: Vec::new(),
-        zeros: Vec::new(),
-        degraded: Vec::new(),
-        degraded_since: None,
-        samples: Vec::with_capacity(aligned.len()),
-    };
+    let mut run = Run::new(cfg, cal);
+    run.mags = mags;
+    run.zero_times = zero_times;
+    run.samples.reserve(aligned.len());
     for a in &aligned {
         run.step(a.t, a.values[0].as_ref(), a.values[1].as_ref());
     }
@@ -481,6 +489,115 @@ pub fn fuse_session(data: &SessionData, cal: &Calibration, cfg: &FuseConfig) -> 
         heading_degraded: run.degraded,
         bias: [run.bias[0].estimate(), run.bias[1].estimate()],
         gaps,
+    }
+}
+
+/// What one [`LiveFuser::push`] produced.
+#[derive(Debug, Clone, Default)]
+pub struct LiveOutput {
+    /// New grid samples, in time order.
+    pub samples: Vec<FusedSample>,
+    /// Drift and disturbance events raised by them, with their times.
+    pub events: Vec<(f64, DriftEvent)>,
+}
+
+/// Incremental fusion for the live view: the same pipeline as
+/// [`fuse_session`], fed row by row as packets arrive.
+///
+/// Times are seconds in whatever timebase the rows use. Nothing is kept
+/// beyond what the next step needs, so a long session uses constant memory.
+pub struct LiveFuser {
+    cal: Calibration,
+    imu: Aligner2<ImuReading>,
+    mag: Aligner2<MagReading>,
+    run: Run,
+}
+
+impl LiveFuser {
+    /// A fuser for `cal`. Ends without a magnetic calibration do not take
+    /// part in heading hold (D41).
+    pub fn new(cal: &Calibration, cfg: &FuseConfig) -> Self {
+        LiveFuser {
+            cal: cal.clone(),
+            imu: Aligner2::new(cfg.grid_hz, cfg.imu_max_gap_s, cfg.stall_s),
+            mag: Aligner2::new(cfg.mag_hz, cfg.mag_max_gap_s, cfg.stall_s),
+            run: Run::new(cfg, cal),
+        }
+    }
+
+    /// Feeds calibrated rows and returns the samples they completed.
+    pub fn push(&mut self, rows: &SessionData) -> LiveOutput {
+        let t_of = |us: i64| us as f64 * 1e-6;
+        for r in &rows.imu {
+            self.imu.push(
+                r.end.index(),
+                t_of(r.t_us),
+                ImuReading {
+                    accel: r.accel.into(),
+                    gyro: r.gyro.into(),
+                    clipped: r.clipped,
+                },
+            );
+        }
+        for r in &rows.mag {
+            if self.cal.mag_calibrated(r.end) {
+                self.mag.push(
+                    r.end.index(),
+                    t_of(r.t_us),
+                    MagReading {
+                        field: r.field_ut.into(),
+                        overflow: r.overflow,
+                    },
+                );
+            }
+        }
+        let run = &mut self.run;
+        run.mags.extend(
+            self.mag
+                .drain(false)
+                .iter()
+                .filter_map(|a| combine_mag(a.t, a.values[0].as_ref(), a.values[1].as_ref())),
+        );
+        for a in self.imu.drain(false) {
+            run.step(a.t, a.values[0].as_ref(), a.values[1].as_ref());
+        }
+        // Forget magnetometer readings that were used, keeping a short tail for
+        // the field capture of a later zero.
+        let keep_from = run.mag_next.saturating_sub(16);
+        run.mags.drain(..keep_from);
+        run.mag_next -= keep_from;
+        LiveOutput {
+            samples: std::mem::take(&mut run.samples),
+            events: std::mem::take(&mut run.events),
+        }
+    }
+
+    /// Sets the heading to zero at the newest sample (session-zero or
+    /// re-zero) and returns what to store; `None` before the first pose.
+    pub fn zero_now(&mut self) -> Option<HeadingZero> {
+        let t = self.run.last_t?;
+        self.run.zero(t);
+        self.run.zeros.pop().map(|(_, z)| z)
+    }
+
+    /// Time of the newest fused sample, seconds.
+    pub fn last_time(&self) -> Option<f64> {
+        self.run.last_t
+    }
+
+    /// Current gyro bias estimate per end, rad/s.
+    pub fn bias(&self) -> [Vec3; 2] {
+        [self.run.bias[0].estimate(), self.run.bias[1].estimate()]
+    }
+
+    /// Current heading uncertainty bound, radians.
+    pub fn sigma_yaw(&self) -> f64 {
+        self.run.drift.sigma_yaw()
+    }
+
+    /// The field reference stored at the last zero, room frame, µT.
+    pub fn field_reference(&self) -> Option<Vec3> {
+        self.run.filter.field_ref()
     }
 }
 
@@ -922,5 +1039,75 @@ mod tests {
         let mut empty: Vec<Vec3> = Vec::new();
         zero_phase_lowpass(&mut empty, 104.0, 15.0);
         assert!(angular_acceleration(&[], &FuseConfig::default()).is_empty());
+    }
+
+    /// Cuts `data` into chunks of about 100 ms, like BLE packets, and feeds a
+    /// live fuser with them.
+    fn run_live(data: &SessionData, cal: &Calibration) -> (Vec<FusedSample>, LiveFuser) {
+        let mut live = LiveFuser::new(cal, &FuseConfig::default());
+        let mut out = Vec::new();
+        let (lo, hi) = data.span_us().unwrap();
+        let mut t = lo;
+        while t <= hi {
+            let end = t + 100_000;
+            let chunk = SessionData {
+                imu: data
+                    .imu
+                    .iter()
+                    .filter(|r| (t..end).contains(&r.t_us))
+                    .copied()
+                    .collect(),
+                mag: data
+                    .mag
+                    .iter()
+                    .filter(|r| (t..end).contains(&r.t_us))
+                    .copied()
+                    .collect(),
+                events: Vec::new(),
+            };
+            out.extend(live.push(&chunk).samples);
+            t = end;
+        }
+        (out, live)
+    }
+
+    #[test]
+    fn live_fusion_matches_the_batch_result_and_keeps_its_memory_bounded() {
+        let cal = identity_cal();
+        let sim = simulate(&Trajectory::tumble(), &SimConfig::ideal(20.0));
+        let data = sim.to_session(&cal);
+        let batch = fuse_session(&data, &cal, &FuseConfig::default());
+        let (live, fuser) = run_live(&data, &cal);
+        assert!(
+            live.len() + 3 >= batch.samples.len(),
+            "{} vs {}",
+            live.len(),
+            batch.samples.len()
+        );
+        // Same grid, same filter: orientations agree to well under a degree.
+        for (a, b) in live.iter().zip(batch.samples.iter()) {
+            assert!((a.t_s - b.t_s).abs() < 1e-9);
+            assert!(a.q.angle_to(&b.q).to_degrees() < 0.5, "t={}", a.t_s);
+        }
+        assert!(fuser.run.samples.is_empty() && fuser.run.mags.len() <= 17 + 5);
+        assert!(fuser.last_time().is_some_and(|t| t > 19.0));
+        assert!(fuser.sigma_yaw() > 0.0);
+        let [red, blue] = fuser.bias();
+        assert!(red.norm() < 0.05 && blue.norm() < 0.05);
+    }
+
+    #[test]
+    fn live_zero_needs_a_pose_and_returns_the_heading_record() {
+        let cal = identity_cal();
+        let mut live = LiveFuser::new(&cal, &FuseConfig::default());
+        assert!(live.zero_now().is_none(), "no pose yet");
+        assert!(live.field_reference().is_none());
+        let sim = simulate(&Trajectory::tumble(), &SimConfig::ideal(5.0));
+        let data = sim.to_session(&cal);
+        let (_, mut live) = run_live(&data, &cal);
+        let zero = live.zero_now().expect("a pose exists");
+        assert!(zero.yaw_offset_rad.is_finite());
+        assert!(zero.field_room.is_some());
+        assert!(live.field_reference().is_some());
     }
 }

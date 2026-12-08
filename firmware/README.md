@@ -6,13 +6,13 @@ the code.
 
 ## Layout
 
-| Path                          | Content                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `../crates/shirotaru-proto`   | Wire messages, framing, CRC, UUIDs, shared constants                      |
-| `../crates/shirotaru-fw-logic` | Hardware-free logic: buffers, ACK, timestamps, sync, battery, settings log |
-| `src/lib.rs` and its modules  | Portable firmware: sensor drivers, switch wrapper, gateway and follower cores |
-| `src/main.rs`, `src/app/`     | Hardware wiring: `esp-hal`, BLE, ESP-NOW, tasks, deep sleep               |
-| `src/board.rs`                | All pin assignments and the sensor layout                                 |
+| Path                           | Content                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| `../crates/shirotaru-proto`    | Wire messages, framing, CRC, UUIDs, shared constants                          |
+| `../crates/shirotaru-fw-logic` | Hardware-free logic: buffers, ACK, timestamps, sync, battery, settings log    |
+| `src/lib.rs` and its modules   | Portable firmware: sensor drivers, switch wrapper, gateway and follower cores |
+| `src/main.rs`, `src/app/`      | Hardware wiring: `esp-hal`, BLE, ESP-NOW, tasks, deep sleep                   |
+| `src/board.rs`                 | All pin assignments and the sensor layout                                     |
 
 The shared crates belong to the Cargo workspace at the repository root.
 `firmware/` is a workspace of its own, with its own `Cargo.lock`, and depends on
@@ -20,13 +20,13 @@ them by path. The toolchain is pinned in `../rust-toolchain.toml`.
 
 ## Wiring
 
-| Signal             | GPIO | Notes                                              |
-| ------------------ | ---- | -------------------------------------------------- |
-| I²C SDA / SCL      | 6 / 7 | 400 kHz                                           |
-| Switch `RESET`     | 10   | `single` only (TCA9543A/PCA9543A at `0x70`)        |
-| Button             | 3    | To ground; internal pull-up; wakes from deep sleep |
-| Battery divider    | 1    | 100 kΩ / 100 kΩ                                    |
-| Follower IMU INT1  | 4    | `paired` follower; wakes from deep sleep           |
+| Signal            | GPIO  | Notes                                              |
+| ----------------- | ----- | -------------------------------------------------- |
+| I²C SDA / SCL     | 6 / 7 | 400 kHz                                            |
+| Switch `RESET`    | 10    | `single` only (TCA9543A/PCA9543A at `0x70`)        |
+| Button            | 3     | To ground; internal pull-up; wakes from deep sleep |
+| Battery divider   | 1     | 100 kΩ / 100 kΩ                                    |
+| Follower IMU INT1 | 4     | `paired` follower; wakes from deep sleep           |
 
 In `single`, switch channel 0 is the red end and channel 1 the blue end. In
 `paired`, the master is the red end and the follower the blue end.
@@ -47,11 +47,11 @@ SHIROTARU_STICK_ID=7 cargo run --release --features topology-paired-follower
 
 In PowerShell, set `$env:SHIROTARU_STICK_ID = '7'` first.
 
-| Variable                   | Meaning                                                |
-| -------------------------- | ------------------------------------------------------ |
-| `SHIROTARU_STICK_ID`       | Required for `paired`; default 0 for `single`          |
-| `SHIROTARU_ESPNOW_CHANNEL` | Wi-Fi channel 1-13, default 1                          |
-| `DEFMT_LOG`                | Log filter, default `info` (`.cargo/config.toml`)      |
+| Variable                   | Meaning                                           |
+| -------------------------- | ------------------------------------------------- |
+| `SHIROTARU_STICK_ID`       | Required for `paired`; default 0 for `single`     |
+| `SHIROTARU_ESPNOW_CHANNEL` | Wi-Fi channel 1-13, default 1                     |
+| `DEFMT_LOG`                | Log filter, default `info` (`.cargo/config.toml`) |
 
 `cargo run` flashes over USB-C, writes `partitions.csv` and shows the `defmt`
 log. The `nvs` partition holds `boot_id`, the timeouts and the BLE bond, and
@@ -87,17 +87,17 @@ cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 
 ### Tasks
 
-| Task             | Roles    | Does                                                           |
-| ---------------- | -------- | -------------------------------------------------------------- |
-| `imu_task`       | all      | Drains the FIFO(s) every 50 ms                                 |
-| `mag_task`       | all      | Polls the magnetometer(s) every 10 ms                          |
-| `button_task`    | gateway  | Edge-driven debounce, `press_start` / `press_end`              |
-| `tx_buffer_task` | gateway  | Moves batches into the ring buffers; ticks timers              |
-| `battery_task`   | gateway  | ADC reading on connect and every 30 s                          |
-| `ble_task`       | gateway  | Advertising, pairing, GATT, telemetry stream, `PowerNotice`    |
-| `master_task`    | master   | Sync beacon every 1 s; receives follower frames                |
-| main             | gateway  | Power: waits for the stillness timeout, shuts down, sleeps     |
-| main             | follower | Receives beacons, buffers and forwards packets, sleeps         |
+| Task             | Roles    | Does                                                        |
+| ---------------- | -------- | ----------------------------------------------------------- |
+| `imu_task`       | all      | Drains the FIFO(s) every 50 ms                              |
+| `mag_task`       | all      | Polls the magnetometer(s) every 10 ms                       |
+| `button_task`    | gateway  | Edge-driven debounce, `press_start` / `press_end`           |
+| `tx_buffer_task` | gateway  | Moves batches into the ring buffers; ticks timers           |
+| `battery_task`   | gateway  | ADC reading on connect and every 30 s                       |
+| `ble_task`       | gateway  | Advertising, pairing, GATT, telemetry stream, `PowerNotice` |
+| `master_task`    | master   | Sync beacon every 1 s; receives follower frames             |
+| main             | gateway  | Power: waits for the stillness timeout, shuts down, sleeps  |
+| main             | follower | Receives beacons, buffers and forwards packets, sleeps      |
 
 Sensor tasks send `SensorMsg` values over `PACKETS` (depth 8) and never block.
 The button task uses `EVENTS` (depth 8). The gateway state (`GatewayCore`,

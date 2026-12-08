@@ -1,8 +1,9 @@
-# Host workspace for the crates shared between the firmware and the app (plan.md Phase 0).
+# Host workspace for the crates shared between the firmware and the app, and the
+# flutter_rust_bridge crate that wraps them for Dart (plan.md Phase 0).
 # The firmware itself is a separate workspace in firmware/ with its own Cargo.lock.
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "packages/shirotaru_bridge/rust"]
 exclude = ["firmware"]
 
 [workspace.package]

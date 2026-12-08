@@ -1,0 +1,6 @@
+# Built by tool/build_web_assets.ps1
+drift_worker.js
+drift_worker.js.deps
+drift_worker.js.map
+sqlite3.wasm
+pkg/

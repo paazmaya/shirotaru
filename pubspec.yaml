@@ -1,0 +1,9 @@
+# Dart pub workspace (plan.md Phase 0): one shared lockfile and one set of version pins.
+name: shirotaru_workspace
+publish_to: none
+environment:
+  sdk: ^3.13.2
+workspace:
+  - app
+  - packages/shirotaru_bridge
+  - packages/shirotaru_ui

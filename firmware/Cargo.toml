@@ -29,7 +29,13 @@ topology-single = ["gateway"]
 topology-paired-master = ["gateway", "espnow", "esp-radio/coex"]
 topology-paired-follower = ["espnow"]
 # Internal building blocks; do not enable directly.
-gateway = ["dep:bt-hci", "dep:esp-storage", "dep:trouble-host", "dep:embedded-storage", "esp-radio/ble"]
+gateway = [
+  "dep:bt-hci",
+  "dep:esp-storage",
+  "dep:trouble-host",
+  "dep:embedded-storage",
+  "esp-radio/ble",
+]
 espnow = ["esp-radio/esp-now"]
 
 # Portable library: compiled for the chip and for the host unit tests.
@@ -58,13 +64,36 @@ esp-alloc = { version = "=0.11.0", features = ["esp32c3"] }
 esp-backtrace = { version = "=0.20.0", features = ["esp32c3", "panic-handler", "defmt"] }
 esp-bootloader-esp-idf = { version = "=0.6.0", features = ["esp32c3", "defmt"] }
 esp-hal = { version = "=1.2.3", features = ["esp32c3", "unstable", "defmt"] }
-esp-println = { version = "=0.18.0", default-features = false, features = ["esp32c3", "jtag-serial", "defmt-espflash", "critical-section"] }
+esp-println = { version = "=0.18.0", default-features = false, features = [
+  "esp32c3",
+  "jtag-serial",
+  "defmt-espflash",
+  "critical-section",
+] }
 esp-radio = { version = "=1.0.0-beta.1", features = ["esp32c3", "unstable", "defmt"] }
-esp-rtos = { version = "=0.4.0", features = ["esp32c3", "embassy", "esp-radio", "esp-alloc", "defmt"] }
-esp-storage = { version = "=0.10.0", features = ["esp32c3", "defmt", "embedded-storage"], optional = true }
+esp-rtos = { version = "=0.4.0", features = [
+  "esp32c3",
+  "embassy",
+  "esp-radio",
+  "esp-alloc",
+  "defmt",
+] }
+esp-storage = { version = "=0.10.0", features = [
+  "esp32c3",
+  "defmt",
+  "embedded-storage",
+], optional = true }
 static_cell = "=2.1.1"
 # "central" is unused, but 0.7.0 does not compile "security" + "derive" without it.
-trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "peripheral", "gatt", "security", "derive", "defmt", "default-packet-pool"], optional = true }
+trouble-host = { version = "=0.7.0", default-features = false, features = [
+  "central",
+  "peripheral",
+  "gatt",
+  "security",
+  "derive",
+  "defmt",
+  "default-packet-pool",
+], optional = true }
 
 # The radio drivers and the HAL are timing sensitive even in debug builds.
 [profile.dev.package.esp-hal]

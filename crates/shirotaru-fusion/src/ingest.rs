@@ -65,8 +65,10 @@ fn marker_event(kind: MarkerKind) -> Option<EventKind> {
     }
 }
 
-struct Pass<'a> {
-    cal: &'a Calibration,
+/// Frame-by-frame ingestion: the streaming form of [`ingest`], used by the
+/// live view to turn each received packet into calibrated rows.
+pub struct Ingestor {
+    cal: Calibration,
     zero: u64,
     out: Ingested,
     boot: Option<u32>,
@@ -74,7 +76,93 @@ struct Pass<'a> {
     last: [Option<(u32, f64)>; 2],
 }
 
-impl Pass<'_> {
+/// What a pushed frame turned out to be.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FrameOutcome {
+    /// Decoded; carries the message so the caller can react to it.
+    Message(Box<Message>),
+    /// Failed the frame checks (length, CRC, version).
+    Bad(shirotaru_proto::FrameError),
+    /// A valid frame of a message type this version does not know.
+    Unknown,
+}
+
+impl Ingestor {
+    /// An ingestor that turns gateway time into `t_us - zero_t_us`.
+    pub fn new(cal: Calibration, zero_t_us: u64) -> Self {
+        Ingestor {
+            cal,
+            zero: zero_t_us,
+            boot: None,
+            last: [None, None],
+            out: Ingested {
+                data: SessionData::default(),
+                device_info: None,
+                zero_t_us,
+                last_t_us: None,
+                duplicates: 0,
+                bad_frames: 0,
+                unknown_messages: 0,
+                gaps: Vec::new(),
+                markers: Vec::new(),
+                interrupted: false,
+                link: AckTracker::new(),
+            },
+        }
+    }
+
+    /// Replaces the calibration used for rows from now on, for example once
+    /// the gateway has reported its full-scale ranges.
+    pub fn set_calibration(&mut self, cal: Calibration) {
+        self.cal = cal;
+    }
+
+    /// Decodes one stored or received frame.
+    pub fn push_frame(&mut self, bytes: &[u8]) -> FrameOutcome {
+        match decode(bytes) {
+            Ok((_, msg)) => {
+                self.message(msg.clone());
+                FrameOutcome::Message(Box::new(msg))
+            }
+            Err(shirotaru_proto::FrameError::UnknownMessage) => {
+                self.out.unknown_messages += 1;
+                FrameOutcome::Unknown
+            }
+            Err(e) => {
+                self.out.bad_frames += 1;
+                FrameOutcome::Bad(e)
+            }
+        }
+    }
+
+    /// Records an app marker.
+    pub fn push_marker(&mut self, m: AppMarker) {
+        self.out.markers.push(m);
+        if let Some(kind) = marker_event(m.kind) {
+            let t = self.rel(m.t_us as f64);
+            self.out.data.events.push(EventRow { t_us: t, kind });
+        }
+    }
+
+    /// Everything learned so far, rows included.
+    pub fn state(&self) -> &Ingested {
+        &self.out
+    }
+
+    /// Takes the rows produced since the last call, leaving the counters.
+    pub fn take_rows(&mut self) -> SessionData {
+        std::mem::take(&mut self.out.data)
+    }
+
+    /// Ends the pass: sorts the rows and returns everything.
+    pub fn finish(mut self) -> Ingested {
+        let data = &mut self.out.data;
+        data.imu.sort_by_key(|r| r.t_us);
+        data.mag.sort_by_key(|r| r.t_us);
+        data.events.sort_by_key(|r| r.t_us);
+        self.out
+    }
+
     fn rel(&self, t_us: f64) -> i64 {
         (t_us - self.zero as f64).round() as i64
     }
@@ -202,49 +290,19 @@ pub fn ingest(records: &[Record], cal: &Calibration, zero: ZeroPoint) -> Ingeste
                 .unwrap_or(0)
         }
     };
-    let mut pass = Pass {
-        cal,
-        zero: zero_t_us,
-        boot: None,
-        last: [None, None],
-        out: Ingested {
-            data: SessionData::default(),
-            device_info: None,
-            zero_t_us,
-            last_t_us: None,
-            duplicates: 0,
-            bad_frames: 0,
-            unknown_messages: 0,
-            gaps: Vec::new(),
-            markers: Vec::new(),
-            interrupted: false,
-            link: AckTracker::new(),
-        },
-    };
+    let mut pass = Ingestor::new(cal.clone(), zero_t_us);
     for record in records {
         if pass.out.interrupted {
             break;
         }
         match record {
-            Record::WireFrame(bytes) => match decode(bytes) {
-                Ok((_, msg)) => pass.message(msg),
-                Err(shirotaru_proto::FrameError::UnknownMessage) => pass.out.unknown_messages += 1,
-                Err(_) => pass.out.bad_frames += 1,
-            },
-            Record::Marker(m) => {
-                pass.out.markers.push(*m);
-                if let Some(kind) = marker_event(m.kind) {
-                    let t = pass.rel(m.t_us as f64);
-                    pass.out.data.events.push(EventRow { t_us: t, kind });
-                }
+            Record::WireFrame(bytes) => {
+                pass.push_frame(bytes);
             }
+            Record::Marker(m) => pass.push_marker(*m),
         }
     }
-    let data = &mut pass.out.data;
-    data.imu.sort_by_key(|r| r.t_us);
-    data.mag.sort_by_key(|r| r.t_us);
-    data.events.sort_by_key(|r| r.t_us);
-    pass.out
+    pass.finish()
 }
 
 #[cfg(test)]
@@ -563,5 +621,47 @@ mod tests {
         let a = ingest(&s.records, &header.calibration, ZeroPoint::Auto);
         let b = ingest(&records(&msgs), &header.calibration, ZeroPoint::Auto);
         assert_eq!(a.data, b.data);
+    }
+
+    #[test]
+    fn the_streaming_ingestor_reports_each_frame_and_hands_out_rows_once() {
+        let cal = Calibration::standard();
+        let msgs = sim_messages(0.5);
+        let mut ing = Ingestor::new(cal.clone(), 0);
+        let mut imu_packets = 0;
+        for m in &msgs {
+            match ing.push_frame(&frame(m)) {
+                FrameOutcome::Message(b) => {
+                    assert_eq!(*b, *m);
+                    imu_packets += usize::from(matches!(*b, Message::ImuPacket(_)));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(imu_packets > 0);
+        assert_eq!(
+            ing.push_frame(&[1, 2, 3]),
+            FrameOutcome::Bad(shirotaru_proto::FrameError::TooShort)
+        );
+        let mut future = vec![
+            shirotaru_proto::PROTO_MAJOR,
+            shirotaru_proto::PROTO_MINOR,
+            99,
+        ];
+        let crc = shirotaru_proto::crc16(&future);
+        future.extend_from_slice(&crc.to_le_bytes());
+        assert_eq!(ing.push_frame(&future), FrameOutcome::Unknown);
+        ing.push_marker(AppMarker::new(MarkerKind::ReZero, 10_000));
+        assert_eq!(
+            (ing.state().bad_frames, ing.state().unknown_messages),
+            (1, 1)
+        );
+        let rows = ing.take_rows();
+        assert_eq!(rows.imu.len(), 2 * 52);
+        assert!(ing.take_rows().is_empty(), "rows are handed out once");
+        assert_eq!(ing.state().markers.len(), 1);
+        assert!(ing.state().device_info.is_some());
+        let done = ing.finish();
+        assert!(done.data.is_empty());
     }
 }
