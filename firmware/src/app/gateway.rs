@@ -104,6 +104,9 @@ pub async fn run(spawner: Spawner, hardware: Hardware) -> ! {
         &storage.settings,
         now_us(),
     );
+    if storage.settings.bond.is_none() && !clear_bond {
+        core.borrow_mut().set_pairing_open(false);
+    }
     static STORAGE: StaticCell<RefCell<Storage>> = StaticCell::new();
     let storage: &'static RefCell<Storage> = STORAGE.init(RefCell::new(storage));
     info!("gateway boot {} stick {}", boot_id, STICK_ID);
@@ -119,7 +122,15 @@ pub async fn run(spawner: Spawner, hardware: Hardware) -> ! {
     let connector = BleConnector::new(hardware.bluetooth, Default::default())
         .expect("the BLE controller starts");
     spawner.spawn(
-        ble::ble_task(connector, core, storage, device_name(STICK_ID), mac).expect("one instance"),
+        ble::ble_task(
+            connector,
+            core,
+            storage,
+            device_name(STICK_ID),
+            mac,
+            clear_bond,
+        )
+        .expect("one instance"),
     );
     shared::start_watchdog(hardware.watchdog);
 

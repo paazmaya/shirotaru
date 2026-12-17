@@ -119,6 +119,7 @@ struct Context<'a, 'resources, 'values> {
     server: &'a Server<'values>,
     core: &'static Core,
     storage: &'static RefCell<Storage>,
+    pairing_enabled: bool,
 }
 
 #[embassy_executor::task]
@@ -128,6 +129,7 @@ pub async fn ble_task(
     storage: &'static RefCell<Storage>,
     name: heapless::String<16>,
     mac: [u8; 6],
+    pairing_enabled: bool,
 ) {
     let controller: Radio = ExternalController::new(connector);
     // One connection; two L2CAP channels (signalling and ATT); one bond.
@@ -157,6 +159,7 @@ pub async fn ble_task(
         server: &server,
         core,
         storage,
+        pairing_enabled,
     };
 
     let host = async {
@@ -242,7 +245,10 @@ impl<'a> Context<'a, '_, '_> {
             connection.disconnect();
             return;
         }
-        if connection.set_bondable(bond.is_none()).is_err() {
+        if connection
+            .set_bondable(self.pairing_enabled && bond.is_none())
+            .is_err()
+        {
             return;
         }
         let Ok(gatt) = connection.with_attribute_server(&self.server.server) else {
